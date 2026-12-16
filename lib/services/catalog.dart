@@ -1,0 +1,154 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/library_source.dart';
+import '../core/log.dart';
+import '../core/models/game.dart';
+import '../core/models/trailer.dart';
+import '../core/result.dart';
+import '../core/trailer_provider.dart';
+
+/// A game that has at least one trailer.
+class PlayableEntry {
+  final Game game;
+  final List<Trailer> trailers;
+  const PlayableEntry(this.game, this.trailers);
+}
+
+enum CatalogStatus { idle, loadingLibrary, findingTrailers, done, failed }
+
+/// Collects games from all sources, finds their trailers and publishes
+/// playable entries as soon as each one is known, so playback can start
+/// long before a big library has been fully checked.
+class Catalog extends ChangeNotifier {
+  /// After this many network failures in a row we assume we're offline and
+  /// stop looking things up; cached trailers keep playing.
+  static const offlineThreshold = 5;
+
+  final List<LibrarySource> sources;
+  final List<TrailerProvider> providers;
+  final Random _random;
+
+  Catalog({required this.sources, required this.providers, Random? random})
+      : _random = random ?? Random();
+
+  CatalogStatus status = CatalogStatus.idle;
+
+  /// Shown to the user; set when something went wrong but we carried on.
+  String? message;
+  int totalGames = 0;
+  int checkedGames = 0;
+  final List<PlayableEntry> entries = [];
+
+  final _added = StreamController<PlayableEntry>.broadcast();
+
+  /// Entries as they are found. Read [entries] first for ones already found.
+  Stream<PlayableEntry> get added => _added.stream;
+
+  bool _cancelled = false;
+  bool _disposed = false;
+
+  Future<void> load({bool forceRefresh = false}) async {
+    status = CatalogStatus.loadingLibrary;
+    _notify();
+
+    final games = <Game>[];
+    final problems = <String>[];
+    for (final source in sources) {
+      final result = await source.loadGames(forceRefresh: forceRefresh);
+      switch (result) {
+        case Ok(:final value):
+          games.addAll(value);
+        case Err(:final failure):
+          log('${source.displayName} failed: $failure');
+          problems.add('${source.displayName}: ${failure.message}');
+      }
+      if (_cancelled) return;
+    }
+    if (games.isEmpty) {
+      status = CatalogStatus.failed;
+      message = problems.isEmpty ? 'No games found.' : problems.join('\n');
+      _notify();
+      return;
+    }
+    message = problems.isEmpty ? null : problems.join('\n');
+    totalGames = games.length;
+    status = CatalogStatus.findingTrailers;
+    _notify();
+
+    // Pass 1: everything we can answer without the network.
+    final toFetch = <(Game, TrailerProvider)>[];
+    for (final game in games) {
+      if (game.trailers.isNotEmpty) {
+        _found(game, game.trailers);
+        continue;
+      }
+      final provider = providers.where((p) => p.supports(game)).firstOrNull;
+      if (provider == null) {
+        checkedGames++;
+        continue;
+      }
+      final cached = provider.cached(game);
+      if (cached != null) {
+        _found(game, cached);
+      } else {
+        toFetch.add((game, provider));
+      }
+    }
+    _notify();
+
+    // Pass 2: look up the rest, in random order so new trailers show up
+    // from all over the library rather than alphabetically.
+    toFetch.shuffle(_random);
+    var networkFailuresInARow = 0;
+    var looked = 0;
+    for (final (game, provider) in toFetch) {
+      looked++;
+      if (_cancelled) return;
+      final result = await provider.trailersFor(game);
+      if (_cancelled) return;
+      switch (result) {
+        case Ok(:final value):
+          networkFailuresInARow = 0;
+          _found(game, value);
+        case Err(:final failure):
+          checkedGames++;
+          if (failure.kind == FailureKind.network ||
+              failure.kind == FailureKind.rateLimited) {
+            if (++networkFailuresInARow >= offlineThreshold) {
+              message = 'Can\'t reach the Steam store right now; playing the '
+                  'trailers found so far (${toFetch.length - looked} games not '
+                  'checked yet).';
+              break;
+            }
+          }
+      }
+      if (networkFailuresInARow >= offlineThreshold) break;
+      _notify();
+    }
+    status = CatalogStatus.done;
+    _notify();
+  }
+
+  void _found(Game game, List<Trailer> trailers) {
+    checkedGames++;
+    if (trailers.isEmpty) return;
+    final entry = PlayableEntry(game, trailers);
+    entries.add(entry);
+    _added.add(entry);
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _cancelled = true;
+    _disposed = true;
+    _added.close();
+    super.dispose();
+  }
+}

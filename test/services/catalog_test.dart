@@ -1,0 +1,86 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:trailersaver/core/library_source.dart';
+import 'package:trailersaver/core/models/game.dart';
+import 'package:trailersaver/core/models/store.dart';
+import 'package:trailersaver/core/models/trailer.dart';
+import 'package:trailersaver/core/result.dart';
+import 'package:trailersaver/core/trailer_provider.dart';
+import 'package:trailersaver/services/catalog.dart';
+import 'package:trailersaver/services/launch_uris.dart';
+
+Game g(String id) => Game(
+    sourceId: 'fake', id: id, title: id, store: Store.steam, launch: LaunchUris.steam(id));
+
+class FakeSource implements LibrarySource {
+  final Result<List<Game>> result;
+  FakeSource(this.result);
+  @override
+  String get id => 'fake';
+  @override
+  String get displayName => 'Fake';
+  @override
+  Future<Result<List<Game>>> loadGames({bool forceRefresh = false}) async => result;
+}
+
+class FakeProvider implements TrailerProvider {
+  final Map<String, List<Trailer>> cache;
+  final Result<List<Trailer>> Function(Game) fetch;
+  final fetched = <String>[];
+  FakeProvider(this.cache, this.fetch);
+  @override
+  String get id => 'fake';
+  @override
+  bool supports(Game game) => true;
+  @override
+  List<Trailer>? cached(Game game) => cache[game.id];
+  @override
+  Future<Result<List<Trailer>>> trailersFor(Game game) async {
+    fetched.add(game.id);
+    return fetch(game);
+  }
+}
+
+const t1 = Trailer(url: 'https://x/1.mp4');
+
+void main() {
+  test('cached games are published first; games without trailers are skipped',
+      () async {
+    final provider = FakeProvider({'a': [t1], 'b': []}, (game) => Ok(game.id == 'c' ? [t1] : []));
+    final catalog = Catalog(
+        sources: [FakeSource(Ok([g('a'), g('b'), g('c'), g('d')]))],
+        providers: [provider],
+        random: Random(0));
+    final order = <String>[];
+    catalog.added.listen((e) => order.add(e.game.id));
+    await catalog.load();
+    await Future<void>.delayed(Duration.zero);
+    expect(order, ['a', 'c']);
+    expect(provider.fetched.toSet(), {'c', 'd'});
+    expect(catalog.checkedGames, 4);
+    expect(catalog.status, CatalogStatus.done);
+  });
+
+  test('stops looking up after repeated network failures', () async {
+    final provider = FakeProvider({'a': [t1]},
+        (_) => const Err(Failure(FailureKind.network, 'offline')));
+    final catalog = Catalog(
+        sources: [FakeSource(Ok([for (var i = 0; i < 50; i++) g('$i'), g('a')]))],
+        providers: [provider]);
+    await catalog.load();
+    expect(provider.fetched, hasLength(Catalog.offlineThreshold));
+    expect(catalog.entries.map((e) => e.game.id), ['a']);
+    expect(catalog.message, contains('Can\'t reach'));
+    expect(catalog.status, CatalogStatus.done);
+  });
+
+  test('source failure with no games fails with its message', () async {
+    final catalog = Catalog(
+        sources: [FakeSource(const Err(Failure(FailureKind.unauthorized, 'bad key')))],
+        providers: []);
+    await catalog.load();
+    expect(catalog.status, CatalogStatus.failed);
+    expect(catalog.message, contains('bad key'));
+  });
+}

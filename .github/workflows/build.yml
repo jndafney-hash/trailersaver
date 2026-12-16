@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $out = "TrailerSaver-windows"
+          Copy-Item -Recurse build/windows/x64/runner/Release $out
+          # Same program renamed .scr, so Windows can use it as a screensaver.
+          Copy-Item "$out/trailersaver.exe" "$out/TrailerSaver.scr"
+          Copy-Item README.md "$out/README.md"
+          Compress-Archive -Path "$out/*" -DestinationPath TrailerSaver-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrailerSaver-windows
+          path: TrailerSaver-windows.zip
+
+      # Keep a "latest" release up to date so the zip has a simple download link.
+      - name: Publish latest build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || \
+            gh release create latest --title "Latest build" --prerelease \
+              --notes "Built automatically from the newest code on main."
+          gh release upload latest TrailerSaver-windows.zip --clobber
+          gh release edit latest --target "${{ github.sha }}" \
+            --notes "Built automatically from commit ${{ github.sha }}."

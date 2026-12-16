@@ -1,0 +1,143 @@
+# TrailerSaver
+
+A screensaver-style app that shuffles game trailers from the user's game
+libraries fullscreen and launches the game whose trailer is on screen
+(similar to ES-DE's video screensaver). Flutter + media_kit, one shared codebase.
+
+- **Targets:** Windows desktop first, Android handhelds later. Do not add
+  Windows-only APIs outside `lib/platform/`.
+- **Status:** Milestone 1 (Steam only, Windows fullscreen player).
+
+## Commands
+
+```bash
+flutter pub get
+flutter analyze                 # must be clean before committing
+flutter test                    # unit tests; no network, use fixtures
+flutter run -d windows          # run on Windows (needs a Windows host)
+flutter build windows --release
+dart run build_runner build     # only if/when codegen is introduced
+```
+
+## Architecture
+
+The app is layers. Dependencies point **down** only: UI → services → core
+interfaces ← implementations. Implementations never import UI or each other.
+
+```
+lib/
+  main.dart                  # bootstrap: media_kit init, window setup, DI wiring
+  app.dart                   # MaterialApp, routes: settings ↔ player
+  core/                      # pure Dart, no Flutter imports, fully unit-tested
+    models/
+      game.dart              # Game, GameRef (sourceId + gameId)
+      store.dart             # enum Store { steam, epic, gog, ubisoft, battlenet, emulated, ... }
+      trailer.dart           # Trailer { url, title?, isHls, thumbnail? }
+      launch_target.dart     # sealed: UriLaunch(uri) | CommandLaunch(exe, args, cwd)
+    library_source.dart      # abstract LibrarySource
+    trailer_provider.dart    # abstract TrailerProvider
+    cache/                   # JsonCache: TTL'd key/value JSON files
+    net/                     # HttpFetcher: timeouts, retry+backoff, rate limiter
+    result.dart              # sealed Result<T> / failure types (no throwing across layers)
+  sources/                   # one folder per LibrarySource implementation
+    steam/                   # M1: Steam Web API GetOwnedGames
+    playnite/                # later: Playnite JSON export (Epic/GOG/Ubisoft/Battle.net)
+    esde/                    # later: ES-DE gamelist.xml (emulated)
+  trailers/                  # one folder per TrailerProvider implementation
+    steam_store/             # M1: store.steampowered.com/api/appdetails
+    igdb/                    # later
+  services/
+    launcher.dart            # LaunchTarget → actually launches (url_launcher / Process)
+    launch_uris.dart         # Store + id → LaunchTarget mapping (pure, tested)
+    catalog.dart             # sources → trailer providers → playable entries (stream)
+    shuffle_queue.dart       # shuffle-bag, no repeats until exhausted
+    settings_store.dart      # user settings (API key, SteamID, volume, ...)
+  platform/
+    window.dart              # fullscreen / cursor hiding (window_manager on desktop)
+  ui/
+    settings/                # first-run + settings screen
+    player/                  # fullscreen shuffle player + overlay
+test/
+  fixtures/                  # recorded JSON/XML responses (scrub API keys!)
+```
+
+### Core contracts
+
+```dart
+abstract interface class LibrarySource {
+  String get id;              // stable, e.g. "steam"
+  String get displayName;
+  Future<Result<List<Game>>> loadGames();   // must use cache, must not throw
+}
+
+class Game {
+  final String sourceId;      // which LibrarySource produced it
+  final String id;            // id within that store (Steam appid, Playnite GameId, rom path)
+  final String title;
+  final Store store;
+  final LaunchTarget launch;  // generalises "launchUri": URI *or* emulator command line
+  final List<Trailer> trailers; // may be pre-filled by the source (ES-DE has local videos)
+}
+
+abstract interface class TrailerProvider {
+  String get id;
+  bool supports(Game game);   // e.g. Steam store provider: store == Store.steam
+  Future<Result<List<Trailer>>> trailersFor(Game game); // cached, never throws
+}
+```
+
+The `Catalog` asks each source for games, then for any game with no
+trailers asks the first `TrailerProvider` that `supports` it. It emits a
+**stream** of playable entries so playback starts as soon as the first
+trailers resolve, not after the whole library is scanned.
+
+### Launch mapping (`services/launch_uris.dart`)
+
+| Store      | LaunchTarget                                              |
+|------------|-----------------------------------------------------------|
+| Steam      | `steam://rungameid/<appid>`                               |
+| Epic       | `com.epicgames.launcher://apps/<ns>%3A<catalogId>%3A<appName>?action=launch&silent=true` |
+| GOG        | `goggalaxy://openGameView/<id>`                           |
+| Ubisoft    | `uplay://launch/<id>/0`                                   |
+| Battle.net | `battlenet://<productCode>`                               |
+| Emulated   | `CommandLaunch` from ES-DE `es_systems.xml` command template |
+| (Playnite) | optional fallback `playnite://playnite/start/<playniteId>` |
+
+Only Steam is implemented in M1. Keep the mapping a pure function with tests.
+
+## Conventions
+
+- **Never throw across layer boundaries.** Sources/providers return
+  `Result`; network and parse errors become typed failures, logged, and
+  skipped. The player must keep running if any one game/source fails.
+- **Everything network-bound is cached** via `core/cache`, with TTLs:
+  owned games 24h, trailer lists 14d, "no trailer" negative entries 30d.
+  On network failure, serve stale cache rather than nothing.
+- **Steam store API is rate-limited** (~200 req / 5 min per IP). All
+  appdetails calls go through the shared rate limiter; never parallelise
+  around it.
+- **Secrets:** the Steam API key is user-supplied, stored locally only
+  (never logged, never in fixtures, never committed). Redact `key=` in logs.
+- Pure-Dart logic in `core/` and `services/` gets unit tests with fixture
+  JSON and a fake HTTP client. UI is kept thin.
+- New library source = new folder under `sources/` + one line of wiring in
+  `main.dart`. No changes to `core/` should be needed; if they are, the
+  interface is wrong — discuss first.
+- Platform-specific code lives only in `lib/platform/` behind an interface
+  so Android can provide its own implementation.
+- Packages: `media_kit` (+ `media_kit_video`, `media_kit_libs_video`),
+  `http`, `path_provider`, `window_manager`, `url_launcher`,
+  `shared_preferences`. Ask before adding others.
+
+## Player behaviour
+
+- Fullscreen, cursor hidden, black background, shuffled trailers back to back.
+- **Muted by default.** A "Sound" toggle (plus volume) in settings turns
+  audio on; the choice is remembered between runs.
+- Overlay: game title + "Press Enter to play" for a few seconds at clip start.
+- **Exit:** any key except launch keys, or mouse movement beyond a small
+  threshold (ignore the first events after start and sub-pixel jitter).
+- **Launch:** Enter (M1); later also click and controller A. Launching
+  stops playback, fires the LaunchTarget, then exits the app.
+- A clip that fails to load/play is skipped immediately (and its URL
+  marked bad for the session); never stall on a black screen.

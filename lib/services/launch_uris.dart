@@ -1,0 +1,30 @@
+import '../core/models/launch_target.dart';
+
+/// Store-specific launch targets. Pure functions so they are easy to test.
+/// Only Steam is used in milestone 1; the rest are here for the sources
+/// that come next (see CLAUDE.md).
+abstract final class LaunchUris {
+  static LaunchTarget steam(String appId) =>
+      UriLaunch('steam://rungameid/$appId');
+
+  static LaunchTarget epic(
+          {required String namespace,
+          required String catalogItemId,
+          required String appName}) =>
+      UriLaunch('com.epicgames.launcher://apps/'
+          '${Uri.encodeComponent(namespace)}%3A'
+          '${Uri.encodeComponent(catalogItemId)}%3A'
+          '${Uri.encodeComponent(appName)}?action=launch&silent=true');
+
+  static LaunchTarget gog(String gameId) =>
+      UriLaunch('goggalaxy://openGameView/$gameId');
+
+  static LaunchTarget ubisoft(String gameId) =>
+      UriLaunch('uplay://launch/$gameId/0');
+
+  static LaunchTarget battlenet(String productCode) =>
+      UriLaunch('battlenet://$productCode');
+
+  static LaunchTarget playnite(String playniteGameId) =>
+      UriLaunch('playnite://playnite/start/$playniteGameId');
+}

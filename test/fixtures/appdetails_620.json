@@ -1,0 +1,14 @@
+{"620":{"success":true,"data":{"type":"game","name":"Portal 2","steam_appid":620,
+ "movies":[
+  {"id":81613,"name":"Portal 2 Trailer","thumbnail":"http://cdn.example/81613/movie.jpg",
+   "webm":{"480":"http://cdn.example/81613/movie480.webm","max":"http://cdn.example/81613/movie_max.webm"},
+   "mp4":{"480":"http://cdn.example/81613/movie480.mp4","max":"http://cdn.example/81613/movie_max.mp4"},
+   "highlight":true},
+  {"id":81614,"name":"Behind the scenes","thumbnail":"https://cdn.example/81614/movie.jpg",
+   "mp4":{"480":"https://cdn.example/81614/movie480.mp4","max":"https://cdn.example/81614/movie_max.mp4"},
+   "highlight":false},
+  {"id":81615,"name":"Launch Trailer (adaptive)","thumbnail":"https://cdn.example/81615/t.jpg",
+   "hls_h264":"https://cdn.example/81615/hls_264_master.m3u8",
+   "dash_h264":"https://cdn.example/81615/dash_h264.mpd",
+   "highlight":true}
+ ]}}}
