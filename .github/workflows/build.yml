@@ -64,6 +64,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Keeps Gradle's downloads between builds (Maven Central sometimes
+          # turns away busy GitHub runners).
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -85,7 +88,10 @@ jobs:
           else
             echo "::warning::ANDROID_SIGNING secret not set; using a debug key."
           fi
-      - run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=APP_COMMIT=${{ github.sha }}
+      - name: Build APK (retried once if a download server is busy)
+        run: |
+          build() { flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=APP_COMMIT=${{ github.sha }}; }
+          build || { sleep 60; build; }
       - run: cp build/app/outputs/flutter-apk/app-release.apk TrailerSaver-android.apk
       - uses: actions/upload-artifact@v4
         with:
