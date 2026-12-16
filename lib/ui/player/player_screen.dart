@@ -30,6 +30,10 @@ class PlayerScreen extends StatefulWidget {
   final Launcher launcher;
   final FavoritesStore favorites;
 
+  /// Listen to game controllers. Off for extra-monitor copies, so one
+  /// button press doesn't act on every screen at once.
+  final bool useController;
+
   /// Trailers saved on this PC: played instead of streaming when there.
   final OfflineStore offline;
 
@@ -50,6 +54,7 @@ class PlayerScreen extends StatefulWidget {
     required this.settings,
     required this.launcher,
     required this.favorites,
+    this.useController = true,
     required this.offline,
     required this.startOnline,
     required this.checkOnline,
@@ -143,7 +148,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }),
     );
     widget.catalog.addListener(_onCatalogChanged);
-    _subs.add(ControllerInput.commands().listen(_onCommand));
+    if (widget.useController) _subs.add(ControllerInput.commands().listen(_onCommand));
     final limit = widget.settings.playMinutes;
     if (limit > 0) {
       _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
@@ -414,7 +419,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 if (_timedOut)
                   const SizedBox.expand()
                 else if (_current != null)
-                  Video(controller: _video, controls: NoVideoControls, fill: Colors.black)
+                  Video(controller: _video, controls: NoVideoControls,
+                    // Fill: no black bars, edges cropped if the shapes differ.
+                    fit: widget.settings.fillScreen ? BoxFit.cover : BoxFit.contain, fill: Colors.black)
                 else
                   _Waiting(
                     catalog: widget.catalog,

@@ -73,12 +73,15 @@ class OfflineStore extends ChangeNotifier {
 
   OfflineStore(this.root, this._client);
 
-  static Future<OfflineStore> open(Directory supportDir, http.Client client) async {
+  /// [cleanup]: remove leftovers of interrupted downloads. Off for extra
+  /// monitor copies, which must not touch the main copy's downloads.
+  static Future<OfflineStore> open(Directory supportDir, http.Client client,
+      {bool cleanup = true}) async {
     final store = OfflineStore(
       Directory('${supportDir.path}${Platform.pathSeparator}offline_trailers'),
       client,
     );
-    await store._load();
+    await store._load(cleanup: cleanup);
     return store;
   }
 
@@ -97,7 +100,7 @@ class OfflineStore extends ChangeNotifier {
     return t == null ? null : _join(root.path, t.folder, t.entry);
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool cleanup = true}) async {
     _index.clear();
     try {
       if (await _indexFile.exists()) {
@@ -110,7 +113,7 @@ class OfflineStore extends ChangeNotifier {
       log('Offline index unreadable, starting fresh', error: e);
     }
     // Remove leftovers (interrupted downloads, entries whose files vanished).
-    if (await root.exists()) {
+    if (cleanup && await root.exists()) {
       final keep = {for (final t in _index.values) t.folder};
       await for (final f in root.list()) {
         final name = f.uri.pathSegments.where((s) => s.isNotEmpty).last;

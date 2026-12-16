@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trailersaver/core/models/store.dart';
 import 'package:trailersaver/core/result.dart';
+import 'package:trailersaver/platform/monitors.dart';
 import 'package:trailersaver/services/favorites_store.dart';
 import 'package:trailersaver/services/offline_store.dart';
 import 'package:trailersaver/services/offline_sync.dart';
@@ -24,6 +25,7 @@ void main() {
 
     Settings? changed;
     Settings? offline;
+    Settings? screens;
     final favorites = FavoritesStore();
     final store = OfflineStore(
       Directory.systemTemp.createTempSync('settings_test'),
@@ -52,6 +54,11 @@ void main() {
           onDownloadNow: (_) async {},
           updates: updates,
           onInstallUpdate: () async {},
+        onScreensChanged: (s) async => screens = s,
+        listMonitors: () async => const [
+          Monitor(id: 'D1', primary: true, bounds: Rect.fromLTWH(0, 0, 2560, 1440)),
+          Monitor(id: 'D2', primary: false, bounds: Rect.fromLTWH(2560, 0, 1920, 1080)),
+        ],
         ),
       ),
     );
@@ -76,6 +83,11 @@ void main() {
     await tester.pump();
     expect(offline?.offlineMode, 'all');
     expect(find.text('Storage limit'), findsOneWidget);
+
+    expect(find.text('Monitor 1 (main) · 2560 × 1440'), findsOneWidget);
+    await tester.tap(find.text('Monitor 2 · 1920 × 1080'));
+    await tester.pump();
+    expect(screens?.monitors, ['D1', 'D2']);
     expect(tester.takeException(), isNull);
   });
 }

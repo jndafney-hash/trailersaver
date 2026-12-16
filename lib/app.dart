@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -9,6 +10,8 @@ import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
 import 'core/library_source.dart';
 import 'platform/app_updater.dart';
+import 'platform/extra_monitors.dart';
+import 'platform/monitors.dart';
 import 'platform/steam_paths.dart';
 import 'platform/winhanced_paths.dart';
 import 'platform/window.dart';
@@ -28,6 +31,8 @@ import 'sources/winhanced/winhanced_library_source.dart';
 import 'trailers/steam_store/steam_search_trailer_provider.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
 import 'ui/app_theme.dart';
+import 'ui/controller_navigation.dart';
+import 'ui/focus_ring.dart';
 import 'ui/player/player_screen.dart';
 import 'ui/settings/settings_screen.dart';
 
@@ -68,12 +73,13 @@ class AppServices {
     this.updates,
   );
 
-  static Future<AppServices> create(Directory cacheDir) async {
+  /// [extraCopy]: this is a copy playing on another monitor.
+  static Future<AppServices> create(Directory cacheDir, {bool extraCopy = false}) async {
     final favorites = FavoritesStore();
     await favorites.load();
     final client = http.Client();
     final fetcher = HttpFetcher(client);
-    final offline = await OfflineStore.open(cacheDir, client);
+    final offline = await OfflineStore.open(cacheDir, client, cleanup: !extraCopy);
     return AppServices._(
       fetcher,
       SettingsStore(),
@@ -82,7 +88,9 @@ class AppServices {
       await JsonCache.open(cacheDir, 'steam_library'),
       await JsonCache.open(cacheDir, 'steam_trailers'),
       await JsonCache.open(cacheDir, 'steam_title_matches'),
-      RateLimiter(const Duration(milliseconds: 1600)),
+      // Extra copies look up trailers more slowly so that, together, all
+      // copies stay within the Steam store's limit.
+      RateLimiter(Duration(milliseconds: extraCopy ? 5000 : 1600)),
       winhancedLibraryPath(),
       offline,
       OfflineSync(offline, favorites),
@@ -175,7 +183,12 @@ class TrailerSaverApp extends StatefulWidget {
   /// and quit the app on any input, instead of returning to settings.
   final bool screensaverMode;
 
-  const TrailerSaverApp({super.key, required this.services, required this.screensaverMode});
+  /// Playing on an extra monitor for the main TrailerSaver: no settings,
+  /// no controller, no downloads; quits when done (see [ExtraMonitors]).
+  final bool extraCopy;
+
+  const TrailerSaverApp(
+      {super.key, required this.services, required this.screensaverMode, this.extraCopy = false});
 
   @override
   State<TrailerSaverApp> createState() => _TrailerSaverAppState();
@@ -193,7 +206,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     super.initState();
     _s.settingsStore.load().then((settings) {
       _s.offlineSync.configure(settings);
-      _s.offlineSync.pruneUnwanted(); // unstarred since last time
+      if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
         if (_s.canStart(settings)) _start(settings);
@@ -204,9 +217,11 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   bool _online = true;
+  final _extra = ExtraMonitors();
 
   Future<void> _start(Settings settings) async {
-    await _s.settingsStore.save(settings);
+    if (_catalog != null) return;
+    if (!widget.extraCopy) await _s.settingsStore.save(settings);
     _s.offlineSync.configure(settings);
     // Without internet, only trailers saved on this PC can play.
     _online = await _s.checkOnline();
@@ -216,9 +231,19 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       _error = null;
       _catalog = catalog;
     });
-    await AppWindow.setFullScreen(true);
-    // Save trailers in the background while they play (offline mode).
-    if (_online) _s.offlineSync.watch(catalog);
+    if (!widget.extraCopy) {
+      final monitors = Monitors.pick(await Monitors.all(), settings.monitors);
+      await AppWindow.setFullScreen(true, monitor: monitors.firstOrNull);
+      if (monitors.length > 1) {
+        await _extra.start(monitors.sublist(1), onEnded: (launched) {
+          launched ? _quitAfterLaunch() : _stop();
+        });
+        // The new windows took focus; keys should still reach this one.
+        Timer(const Duration(seconds: 3), AppWindow.focus);
+      }
+      // Save trailers in the background while they play (offline mode).
+      if (_online) _s.offlineSync.watch(catalog);
+    }
     catalog.load();
   }
 
@@ -259,6 +284,8 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       _error = error;
     });
     c?.dispose();
+    _extra.stopAll();
+    if (widget.extraCopy) exit(0);
     await _s.flush();
     if (widget.screensaverMode) {
       await AppWindow.quit();
@@ -268,6 +295,8 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   Future<void> _quitAfterLaunch() async {
+    _extra.stopAll();
+    if (widget.extraCopy) exit(ExtraMonitors.launchedExitCode);
     _catalog?.dispose();
     await _s.flush();
     await AppWindow.quit();
@@ -295,13 +324,19 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               settings: settings,
               launcher: _s.launcher,
               favorites: _s.favorites,
+              useController: !widget.extraCopy,
               offline: _s.offlineStore,
               startOnline: _online,
               checkOnline: _s.checkOnline,
               onExit: _stop,
               onLaunched: _quitAfterLaunch,
             )
-          : SettingsScreen(
+          : ControllerNavigation(
+              onStart: () {
+                final s = _settings;
+                if (s != null && _s.canStart(s)) _start(s);
+              },
+              child: SettingsScreen(
               key: ValueKey(_error),
               initial: settings,
               error: _error,
@@ -324,7 +359,17 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                 setState(() => _settings = s);
                 await _s.settingsStore.save(s);
               },
-            ),
+              onScreensChanged: (s) async {
+                _settings = s;
+                await _s.settingsStore.save(s);
+              },
+            )),
+      builder: (context, child) => Stack(
+        children: [
+          ?child,
+          if (catalog == null) const FocusRing(),
+        ],
+      ),
     );
   }
 }

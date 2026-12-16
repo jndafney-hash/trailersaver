@@ -55,6 +55,7 @@ class FavoritesStore extends ChangeNotifier {
 
   /// Adds or removes [game]; returns true if it is now a favorite.
   Future<bool> toggle(Game game) async {
+    await _reload();
     final now = contains(game.key);
     if (now) {
       _items.removeWhere((f) => f.key == game.key);
@@ -66,8 +67,22 @@ class FavoritesStore extends ChangeNotifier {
   }
 
   Future<void> remove(String gameKey) async {
+    await _reload();
     _items.removeWhere((f) => f.key == gameKey);
     await _save();
+  }
+
+  /// Another TrailerSaver window (extra monitor) may have changed them.
+  Future<void> _reload() async {
+    try {
+      await (await SharedPreferences.getInstance()).reload();
+      final raw = (await SharedPreferences.getInstance()).getString(_prefsKey);
+      if (raw == null) return;
+      final fresh = (jsonDecode(raw) as List).map(Favorite.fromJson).nonNulls.toList();
+      _items
+        ..clear()
+        ..addAll(fresh);
+    } catch (_) {}
   }
 
   Future<void> _save() async {

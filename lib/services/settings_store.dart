@@ -37,6 +37,13 @@ class Settings {
   final bool offlineHd;
   final int offlineLimitGb;
 
+  /// Monitors to play on ([Monitor.id]s); empty = the main monitor.
+  final List<String> monitors;
+
+  /// Fill the whole screen, cropping the edges if the video's shape
+  /// differs from the monitor's (instead of black bars).
+  final bool fillScreen;
+
   /// Stop trailers (black screen, monitor may sleep) after this many
   /// minutes. 0 = no limit.
   final int playMinutes;
@@ -56,6 +63,8 @@ class Settings {
     this.offlineMode = 'off',
     this.offlineHd = true,
     this.offlineLimitGb = 10,
+    this.monitors = const [],
+    this.fillScreen = true,
   });
 
   /// Steam Web API details entered (only needed when Winhanced isn't used).
@@ -76,6 +85,8 @@ class Settings {
     String? offlineMode,
     bool? offlineHd,
     int? offlineLimitGb,
+    List<String>? monitors,
+    bool? fillScreen,
   }) => Settings(
     steamApiKey: steamApiKey ?? this.steamApiKey,
     steamId: steamId ?? this.steamId,
@@ -91,6 +102,8 @@ class Settings {
     offlineMode: offlineMode ?? this.offlineMode,
     offlineHd: offlineHd ?? this.offlineHd,
     offlineLimitGb: offlineLimitGb ?? this.offlineLimitGb,
+    monitors: monitors ?? this.monitors,
+    fillScreen: fillScreen ?? this.fillScreen,
   );
 }
 
@@ -110,6 +123,8 @@ class SettingsStore {
   static const _offlineMode = 'offline.mode';
   static const _offlineHd = 'offline.hd';
   static const _offlineLimitGb = 'offline.limitGb';
+  static const _monitors = 'player.monitors';
+  static const _fillScreen = 'player.fillScreen';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -130,6 +145,8 @@ class SettingsStore {
       offlineMode: p.getString(_offlineMode) ?? 'off',
       offlineHd: p.getBool(_offlineHd) ?? true,
       offlineLimitGb: p.getInt(_offlineLimitGb) ?? 10,
+      monitors: p.getStringList(_monitors) ?? const [],
+      fillScreen: p.getBool(_fillScreen) ?? true,
     );
   }
 
@@ -149,5 +166,7 @@ class SettingsStore {
     await p.setString(_offlineMode, s.offlineMode);
     await p.setBool(_offlineHd, s.offlineHd);
     await p.setInt(_offlineLimitGb, s.offlineLimitGb);
+    await p.setStringList(_monitors, s.monitors);
+    await p.setBool(_fillScreen, s.fillScreen);
   }
 }

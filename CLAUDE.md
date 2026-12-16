@@ -194,6 +194,20 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   downloads the zip and runs a PowerShell script that waits for the app to
   exit, copies the files over the app folder and restarts it.
 
+## Controller menus and monitors
+
+- Settings: `ui/controller_navigation.dart` turns controller input
+  (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
+  hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's
+  normal focus traversal and widget shortcuts do the work. `ui/focus_ring.dart`
+  outlines the focused widget in keyboard/controller mode.
+- Monitors (`platform/monitors.dart`, screen_retriever): the main process
+  goes fullscreen on the first chosen monitor and starts one extra copy per
+  other monitor (`--play --child --monitor=<id> --parent=<pid>`,
+  `platform/extra_monitors.dart`). Extra copies: no controller, no
+  downloads, no settings writes, slower Steam lookups; exit code 3 = launched
+  a game. Any copy ending stops all; copies quit if the parent disappears.
+
 ## Windows screensaver
 
 - Same exe, copied to `TrailerSaver.scr` (CI does this; the app also copies

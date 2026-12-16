@@ -89,6 +89,22 @@ settings screen if you want audio.
 the trailers stop and the screen goes black, so your monitor can switch off
 as usual. Any key, button or mouse movement then exits.
 
+## Using a controller in settings
+
+The settings screen works with a controller too: **D-pad or left stick**
+moves between items (an outline shows where you are), **Ⓐ** presses or
+flips the highlighted item, **Ⓑ** closes a menu or dialog, and **☰ Start**
+starts the trailers.
+
+## More than one monitor
+
+Under **Screens**, switch on each monitor that should play trailers. Each
+monitor plays its own shuffle. Stopping on any of them (a key, moving the
+mouse, a button) stops all of them; clicking a monitor's trailer launches
+that game. The controller controls the main (first) monitor.
+**Fill the screen** (on by default) removes black bars by cropping the
+edges when a trailer's shape doesn't match the monitor.
+
 ## Offline mode
 
 Normally trailers stream from Steam, so they need internet. **Offline mode**

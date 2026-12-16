@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
+import '../../platform/monitors.dart';
 import '../../platform/windows_screensaver.dart';
 import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
@@ -43,6 +44,12 @@ class SettingsScreen extends StatefulWidget {
   final Updates updates;
   final Future<void> Function() onInstallUpdate;
 
+  /// Monitor choice or picture fit changed (saved right away).
+  final Future<void> Function(Settings) onScreensChanged;
+
+  /// Lists monitors; replaceable for tests.
+  final Future<List<Monitor>> Function() listMonitors;
+
   const SettingsScreen({
     super.key,
     required this.initial,
@@ -58,6 +65,8 @@ class SettingsScreen extends StatefulWidget {
     required this.onDownloadNow,
     required this.updates,
     required this.onInstallUpdate,
+    required this.onScreensChanged,
+    this.listMonitors = Monitors.all,
     this.error,
   });
 
@@ -80,6 +89,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late OfflineMode _offlineMode = OfflineMode.byName(widget.initial.offlineMode);
   late bool _offlineHd = widget.initial.offlineHd;
   late int _offlineLimitGb = widget.initial.offlineLimitGb;
+  late List<String> _monitors = [...widget.initial.monitors];
+  late bool _fillScreen = widget.initial.fillScreen;
+  late final Future<List<Monitor>> _allMonitors = widget.listMonitors();
   bool _hideKey = true;
   late final Future<Map<Store, int>> _counts = widget.storeCounts();
 
@@ -98,7 +110,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     offlineMode: _offlineMode.name,
     offlineHd: _offlineHd,
     offlineLimitGb: _offlineLimitGb,
-  );
+        monitors: _monitors,
+        fillScreen: _fillScreen,
+      );
+
+  /// Turns one monitor on or off. Never leaves none on: that means "main".
+  void _setMonitor(List<Monitor> all, Monitor m, bool on) {
+    final current = Monitors.pick(all, _monitors).map((x) => x.id).toSet();
+    on ? current.add(m.id) : current.remove(m.id);
+    if (current.isEmpty) return;
+    setState(() => _monitors = [for (final x in all) if (current.contains(x.id)) x.id]);
+    widget.onScreensChanged(_current);
+  }
 
   void _setOffline({OfflineMode? mode, bool? hd, int? limitGb}) {
     setState(() {
@@ -203,7 +226,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
                   'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
-                  'any other key or button stops.',
+                  'any other key or button stops. In this menu a controller works too: D-pad to '
+                  'move, Ⓐ to choose, Ⓑ to go back, ☰ Start to play.',
                   style: theme.textTheme.bodyMedium,
                 ),
                 if (widget.error != null) ...[
@@ -222,6 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _UpdateBanner(updates: widget.updates, onInstall: widget.onInstallUpdate),
                 const SizedBox(height: 24),
                 FilledButton.icon(
+                  autofocus: true,
                   icon: const Icon(Icons.play_arrow),
                   label: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 14),
@@ -496,6 +521,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   'Also used for the game name card on trailers.',
                   style: theme.textTheme.bodySmall,
+                ),
+
+                // ── Screens ──────────────────────────────────────────────
+                heading('Screens'),
+                FutureBuilder<List<Monitor>>(
+                  future: _allMonitors,
+                  builder: (context, snap) {
+                    final all = snap.data ?? const <Monitor>[];
+                    if (all.length < 2) {
+                      return Text(
+                          snap.connectionState == ConnectionState.done
+                              ? 'Trailers play on your monitor. Connect another and they can '
+                                  'play on both.'
+                              : 'Looking for monitors…',
+                          style: theme.textTheme.bodyMedium);
+                    }
+                    final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Play trailers on these monitors. Each one shows its own '
+                            'trailer; stopping one stops them all.',
+                            style: theme.textTheme.bodyMedium),
+                        for (final (i, m) in all.indexed)
+                          SwitchListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            secondary: const Icon(Icons.monitor),
+                            title: Text(m.label(i)),
+                            value: on.contains(m.id),
+                            onChanged: (v) => _setMonitor(all, m, v),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Fill the screen'),
+                  subtitle: Text(_fillScreen
+                      ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
+                          '(e.g. ultrawide), its edges are cropped.'
+                      : 'Off: the whole trailer is shown, with black bars if needed.'),
+                  value: _fillScreen,
+                  onChanged: (v) {
+                    setState(() => _fillScreen = v);
+                    widget.onScreensChanged(_current);
+                  },
                 ),
 
                 // ── Sound ────────────────────────────────────────────────
