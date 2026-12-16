@@ -91,46 +91,6 @@ class AppUpdater {
     }
   }
 
-  /// Copies the running TrailerSaver's folder into [target] with the same
-  /// script as updates (after this app quits), then starts it there with
-  /// [args]. On Ok the caller should quit right away.
-  static Future<Result<void>> moveTo(
-    Directory target,
-    List<String> args, {
-    required int build,
-    Map<String, String>? environment,
-  }) async {
-    try {
-      final work = _work;
-      if (!await work.exists()) await work.create(recursive: true);
-      final script = File('${work.path}\\update.ps1');
-      await script.writeAsString(_script);
-      await target.create(recursive: true);
-      await Process.start(
-        'powershell.exe',
-        [
-          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', //
-          '-File', script.path,
-          '-ProcessId', '$pid',
-          '-Source', installDir.path,
-          '-Target', target.path,
-          '-Exe', '${target.path}\\trailersaver.exe',
-          '-Build', '$build',
-          if (args.isNotEmpty) ...[
-            '-ExeArgs',
-            args.map((a) => a.contains(' ') ? '"$a"' : a).join(' '),
-          ],
-        ],
-        mode: ProcessStartMode.detached,
-        environment: environment,
-      );
-      return const Ok(null);
-    } catch (e) {
-      log('Move to home folder failed', error: e);
-      return Err(Failure(FailureKind.invalidInput, '$e'));
-    }
-  }
-
   static Future<bool> _canWrite(Directory dir) async {
     final probe = File('${dir.path}\\.update-check');
     try {

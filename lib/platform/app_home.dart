@@ -104,20 +104,55 @@ abstract final class AppHome {
         return true;
       }
       // This copy is newer (or the first one): it becomes the home copy.
-      final moved = await AppUpdater.moveTo(
-        home,
+      // Copied right here (nothing else needed); if anything goes wrong,
+      // this copy just opens where it is.
+      final copied = _copyInto(home);
+      if (copied != null) {
+        _note(
+          'Could not copy build ${AppVersion.build} to ${home.path}: $copied; '
+          'opening from ${AppUpdater.installDir.path}',
+        );
+        return false;
+      }
+      File('${home.path}\\build.txt').writeAsStringSync('${AppVersion.build}');
+      await Process.start(
+        '${home.path}\\trailersaver.exe',
         args,
-        build: AppVersion.build,
+        mode: ProcessStartMode.detached,
         environment: {_handedOver: '1'},
       );
       _note(
-        'Build ${AppVersion.build} in ${AppUpdater.installDir.path}: moving to '
-        '${home.path} (${moved.isOk ? 'started' : 'failed'})',
+        'Copied build ${AppVersion.build} from ${AppUpdater.installDir.path} to '
+        '${home.path} and opened it',
       );
-      return moved.isOk;
+      return true;
     } catch (e) {
       _note('Could not use ${home.path}: $e');
       return false;
+    }
+  }
+
+  /// Copies this copy's whole folder into [home]. Null = done, else why not
+  /// (e.g. a file there is in use by another TrailerSaver).
+  static String? _copyInto(Directory home) {
+    try {
+      final from = AppUpdater.installDir;
+      home.createSync(recursive: true);
+      for (final e in from.listSync(recursive: true, followLinks: false)) {
+        final rel = e.path.substring(from.path.length).replaceAll(RegExp(r'^[\\/]+'), '');
+        if (rel.isEmpty || rel.toLowerCase() == 'build.txt') continue;
+        final dest = '${home.path}\\$rel';
+        if (e is Directory) {
+          Directory(dest).createSync(recursive: true);
+        } else if (e is File) {
+          File(dest).parent.createSync(recursive: true);
+          e.copySync(dest);
+        }
+      }
+      if (!File('${home.path}\\trailersaver.exe').existsSync()) return 'trailersaver.exe missing';
+      return null;
+    } catch (e) {
+      return '$e';
     }
   }
 
