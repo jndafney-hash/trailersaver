@@ -50,7 +50,26 @@ class Updates extends ChangeNotifier {
   /// Null where self-update isn't possible (not Windows).
   final UpdateInstaller? installer;
 
-  Updates({required this.fetcher, required this.currentBuild, this.installer});
+  Updates({
+    required this.fetcher,
+    required this.currentBuild,
+    this.installer,
+    this.installPath,
+    this.locationProblem,
+    this.lastResult,
+    this.openFolder,
+  });
+
+  /// Where TrailerSaver is installed (shown in settings).
+  final String? installPath;
+
+  /// Why self-update can't work from there (temp folder, Program Files).
+  final String? locationProblem;
+
+  /// The outcome of the previous update: (installed?, message).
+  final (bool, String)? lastResult;
+
+  final Future<void> Function()? openFolder;
 
   UpdateState state = UpdateState.idle;
   UpdateInfo? available;

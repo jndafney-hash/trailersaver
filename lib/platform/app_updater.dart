@@ -42,7 +42,9 @@ class AppUpdater {
         ),
       );
     }
-    final work = Directory('${Directory.systemTemp.path}\\TrailerSaver-update');
+    final problem = locationProblem();
+    if (problem != null) return Err(Failure(FailureKind.invalidInput, problem));
+    final work = _work;
     try {
       if (await work.exists()) await work.delete(recursive: true);
       await work.create(recursive: true);
@@ -106,32 +108,113 @@ class AppUpdater {
     return head.length == 2 && head[0] == 0x50 && head[1] == 0x4B; // "PK"
   }
 
-  /// Runs after TrailerSaver exits. Logs to update.log next to the zip.
+  /// Folder the update works in (download, script, log).
+  static Directory get _work => Directory('${Directory.systemTemp.path}\\TrailerSaver-update');
+
+  /// Why updating can't work from where TrailerSaver is running, or null.
+  static String? locationProblem() {
+    if (!isSupported) return null;
+    final dir = installDir.path.toLowerCase();
+    final temp = Directory.systemTemp.path.toLowerCase();
+    if (dir.startsWith(temp) || dir.contains(r'\temp\')) {
+      return 'TrailerSaver is running from a temporary folder, probably straight from '
+          'inside the zip. Updates would be lost each time. Right-click the zip, choose '
+          '"Extract All", and open trailersaver.exe from the extracted folder.';
+    }
+    if (dir.contains(r'\program files')) {
+      return 'TrailerSaver is in Program Files, which Windows protects, so it can\'t '
+          'update itself. Move the TrailerSaver folder to e.g. Documents.';
+    }
+    return null;
+  }
+
+  /// What the last update did, read once from its log (then forgotten).
+  /// (true, message) = updated; (false, message) = failed; null = none.
+  static (bool, String)? lastResult() {
+    if (!isSupported) return null;
+    final logFile = File('${_work.path}\\update.log');
+    try {
+      if (!logFile.existsSync()) return null;
+      final lines = logFile.readAsLinesSync().where((l) => l.trim().isNotEmpty).toList();
+      logFile.renameSync('${logFile.path}.seen');
+      final last = lines.lastWhere((l) => l.contains('UPDATED') || l.contains('FAILED'),
+          orElse: () => '');
+      if (last.contains('UPDATED')) return (true, 'Update installed.');
+      if (last.contains('FAILED')) {
+        return (false, 'The last update didn\'t install: ${last.split('FAILED:').last.trim()}');
+      }
+    } catch (e) {
+      log('Could not read update log', error: e);
+    }
+    return null;
+  }
+
+  /// Opens the TrailerSaver folder in File Explorer.
+  static Future<void> openFolder() async {
+    if (isSupported) await Process.start('explorer.exe', [installDir.path]);
+  }
+
+  /// Runs after TrailerSaver exits: makes sure every TrailerSaver from this
+  /// folder has closed, unpacks the zip, copies it over file by file,
+  /// checks the program really changed, then starts TrailerSaver again.
+  /// Writes update.log next to the zip; the app reads it on the next start.
   static const _script = r'''
 param([int]$ProcessId, [string]$Zip, [string]$Target, [string]$Exe)
 $ErrorActionPreference = 'Stop'
 $work = Split-Path $Zip
 $log = Join-Path $work 'update.log'
+function Log($m) { "$(Get-Date -Format s) $m" | Out-File -FilePath $log -Append -Encoding utf8 }
 try {
-  # Wait for TrailerSaver to close (at most a minute).
-  try { Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-  Start-Sleep -Milliseconds 500
+  Log "Updating $Target"
+  $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+  if ($p -and -not $p.WaitForExit(20000)) {
+    Log 'TrailerSaver still running; closing it'
+    Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  # Extra-monitor players and the screensaver copy use the same files.
+  $prefix = $Target.TrimEnd('\') + '\'
+  Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+
   $new = Join-Path $work 'new'
   if (Test-Path $new) { Remove-Item $new -Recurse -Force }
-  Expand-Archive -Path $Zip -DestinationPath $new -Force
-  # Files can stay locked for a moment after the app exits; retry.
-  for ($i = 1; $i -le 10; $i++) {
-    try {
-      Copy-Item -Path (Join-Path $new '*') -Destination $Target -Recurse -Force
-      break
-    } catch {
-      if ($i -eq 10) { throw }
-      Start-Sleep -Seconds 1
+  Expand-Archive -LiteralPath $Zip -DestinationPath $new -Force
+  $root = $new
+  if (-not (Test-Path (Join-Path $root 'trailersaver.exe'))) {
+    $sub = Get-ChildItem -LiteralPath $new -Directory |
+      Where-Object { Test-Path (Join-Path $_.FullName 'trailersaver.exe') } | Select-Object -First 1
+    if (-not $sub) { throw 'trailersaver.exe is missing from the download' }
+    $root = $sub.FullName
+  }
+
+  # File by file, so folders are merged, never nested.
+  $files = Get-ChildItem -LiteralPath $root -Recurse -File
+  foreach ($f in $files) {
+    $rel = $f.FullName.Substring($root.Length).TrimStart('\')
+    $dest = Join-Path $Target $rel
+    $dir = Split-Path $dest
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    for ($i = 1; $i -le 10; $i++) {
+      try { Copy-Item -LiteralPath $f.FullName -Destination $dest -Force; break }
+      catch {
+        if ($i -eq 10) { throw "could not replace $rel ($($_.Exception.Message))" }
+        Start-Sleep -Seconds 1
+      }
     }
   }
-  "Updated $(Get-Date)" | Out-File $log
+
+  # The game code is data\app.so; check it and the exe really changed.
+  foreach ($check in @('trailersaver.exe', 'data\app.so')) {
+    $a = Join-Path $root $check
+    $b = Join-Path $Target $check
+    if ((Test-Path $a) -and ((Get-FileHash -LiteralPath $a).Hash -ne (Get-FileHash -LiteralPath $b).Hash)) {
+      throw "$check was not replaced"
+    }
+  }
+  Log "UPDATED $($files.Count) files"
 } catch {
-  "Update failed $(Get-Date): $_" | Out-File $log
+  Log "FAILED: $($_.Exception.Message)"
 }
 Start-Process -FilePath $Exe
 ''';

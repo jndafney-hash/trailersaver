@@ -98,6 +98,10 @@ class AppServices {
         fetcher: fetcher,
         currentBuild: AppVersion.build,
         installer: AppUpdater.isSupported ? AppUpdater.install : null,
+        installPath: AppUpdater.isSupported ? AppUpdater.installDir.path : null,
+        locationProblem: AppUpdater.locationProblem(),
+        lastResult: extraCopy ? null : AppUpdater.lastResult(),
+        openFolder: AppUpdater.isSupported ? AppUpdater.openFolder : null,
       ),
     );
   }
@@ -266,6 +270,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       _s.offlineSync.stop();
       await _s.flush();
       await AppWindow.quit();
+      exit(0); // make sure nothing keeps the files locked for the updater
     }
   }
 

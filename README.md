@@ -129,8 +129,11 @@ corner. A saved trailer is also used when you're online, which saves data.
 Settings → **Updates** shows your build number. TrailerSaver checks for a
 newer build each time you open settings, and **Update now** downloads it,
 installs it and restarts. Your settings, favorites and saved trailers are
-kept. This won't work if the TrailerSaver folder is in Program Files: keep it
-somewhere like Documents.
+kept. This won't work if the TrailerSaver folder is in Program Files, or if
+you open trailersaver.exe straight from inside the zip: extract the zip
+first ("Extract All") and keep the folder somewhere like Documents. The
+Updates section shows which folder is in use, and whether the last update
+installed (details in `%TEMP%\TrailerSaver-update\update.log`).
 
 ## Use it as your Windows screensaver (optional)
 

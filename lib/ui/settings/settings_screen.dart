@@ -866,6 +866,31 @@ class _UpdatesSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Installed: ${AppVersion.label}', style: theme.textTheme.bodyMedium),
+            if (updates.lastResult case (final ok, final message)) ...[
+              const SizedBox(height: 6),
+              Text(
+                ok ? '✓ $message' : '$message\nYou can also download the zip from GitHub and copy '
+                    'it over the TrailerSaver folder.',
+                style: TextStyle(color: ok ? Colors.green : theme.colorScheme.error),
+              ),
+            ],
+            if (updates.installPath != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Folder: ${updates.installPath}',
+                        style: theme.textTheme.bodySmall),
+                  ),
+                  if (updates.openFolder != null)
+                    TextButton(onPressed: updates.openFolder, child: const Text('Open folder')),
+                ],
+              ),
+            ],
+            if (updates.locationProblem != null) ...[
+              const SizedBox(height: 6),
+              Text(updates.locationProblem!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
             if (status != null) ...[
               const SizedBox(height: 6),
               Text(
