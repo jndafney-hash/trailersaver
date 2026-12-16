@@ -123,7 +123,7 @@ void main() {
     });
   });
 
-  test('systems switches and favourites-only filter games', () async {
+  test('systems switches and favorites-only filter games', () async {
     Game s(String id, Store store) => Game(
         sourceId: 'w', id: id, title: id, store: store, launch: const UriLaunch('x://'));
     final games = [s('1', Store.steam), s('2', Store.playstation), s('3', Store.epic)];
@@ -142,6 +142,6 @@ void main() {
     final none = Catalog(sources: [FakeSource(Ok(games))], providers: [provider], onlyKeys: {});
     await none.load();
     expect(none.status, CatalogStatus.failed);
-    expect(none.message, contains('favourites'));
+    expect(none.message, contains('favorites'));
   });
 }

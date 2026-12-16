@@ -32,7 +32,7 @@ class Favorite {
   }
 }
 
-/// Favourites, saved on this PC. Newest first.
+/// Favorites, saved on this PC. Newest first.
 class FavoritesStore extends ChangeNotifier {
   static const _prefsKey = 'favorites.v1';
   final List<Favorite> _items = [];
@@ -53,7 +53,7 @@ class FavoritesStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds or removes [game]; returns true if it is now a favourite.
+  /// Adds or removes [game]; returns true if it is now a favorite.
   Future<bool> toggle(Game game) async {
     final now = contains(game.key);
     if (now) {

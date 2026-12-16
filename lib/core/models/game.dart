@@ -53,7 +53,7 @@ class Game {
   });
 
   /// Stable across sources (Winhanced or Steam API both give 'steam:620'),
-  /// so favourites survive a fallback.
+  /// so favorites survive a fallback.
   String get key => '${store.name}:$id';
 
   Game withTrailers(List<Trailer> trailers) => Game(

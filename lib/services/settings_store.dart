@@ -23,7 +23,7 @@ class Settings {
 
   static const defaultDisabledStores = {Store.playstation};
 
-  /// Play only games starred as favourites.
+  /// Play only games starred as favorites.
   final bool favoritesOnly;
 
   /// Stop trailers (black screen, monitor may sleep) after this many

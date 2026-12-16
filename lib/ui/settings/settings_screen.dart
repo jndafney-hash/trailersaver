@@ -127,7 +127,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 8),
                 Text(
                     'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
-                    'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favourite, '
+                    'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
                     'any other key or button stops.',
                     style: theme.textTheme.bodyMedium),
                 if (widget.error != null) ...[
@@ -213,11 +213,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
 
-                // ── Favourites ───────────────────────────────────────────
-                heading('Favourites'),
+                // ── Favorites ───────────────────────────────────────────
+                heading('Favorites'),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Favourites only'),
+                  title: const Text('Favorites only'),
                   subtitle: const Text('Play only trailers you starred with Ⓨ or F.'),
                   value: _favoritesOnly,
                   onChanged: (v) => setState(() => _favoritesOnly = v),
@@ -229,7 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     if (items.isEmpty) {
                       return const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text('No favourites yet. Press Ⓨ (or F) while a trailer plays.'),
+                        child: Text('No favorites yet. Press Ⓨ (or F) while a trailer plays.'),
                       );
                     }
                     return Card(
@@ -242,7 +242,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               title: Text(f.title),
                               subtitle: Text(f.system),
                               trailing: IconButton(
-                                tooltip: 'Remove from favourites',
+                                tooltip: 'Remove from favorites',
                                 icon: const Icon(Icons.close),
                                 onPressed: () => widget.favorites.remove(f.key),
                               ),

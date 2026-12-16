@@ -54,14 +54,14 @@ saved, so later starts are instant.
 | **Enter** or **left click** | **Ⓐ** | Launch the game whose trailer is playing |
 | **→** | **D-pad right** or **right bumper** | Skip to the next trailer |
 | **←** | **D-pad left** or **left bumper** | Go back to the previous trailer |
-| **F** | **Ⓨ** | Add / remove the game as a favourite |
+| **F** | **Ⓨ** | Add / remove the game as a favorite |
 | Any other key, or move the mouse | **Ⓑ**, Start, or any other button | Stop |
 
 Each trailer shows the game's name and where it's from (Steam, Epic Games,
 Xbox, PS5, or the console for emulated games).
 
-**Favourites:** press Ⓨ (or F) to star the game on screen. Starred games are
-listed under *Favourites* in settings, and **Favourites only** plays just
+**Favorites:** press Ⓨ (or F) to star the game on screen. Starred games are
+listed under *Favorites* in settings, and **Favorites only** plays just
 those.
 
 **Systems:** switch individual stores on or off in settings. PlayStation is

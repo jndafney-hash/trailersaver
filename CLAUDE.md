@@ -8,7 +8,7 @@ libraries fullscreen and launches the game whose trailer is on screen
   Windows-only APIs outside `lib/platform/`.
 - **Status:** Winhanced milestone 1: Winhanced library source (all stores),
   Steam-name-search trailers for non-Steam games, Systems switches,
-  favourites. Deferred (user has no ES-DE / Epic launcher): ES-DE gamelist
+  favorites. Deferred (user has no ES-DE / Epic launcher): ES-DE gamelist
   reader + emulator videos, Epic manifest reader.
 
 ## Winhanced (research summary, Dec 2026, Winhanced 1.0.1.2)

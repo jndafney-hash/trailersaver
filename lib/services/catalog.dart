@@ -89,7 +89,7 @@ class Catalog extends ChangeNotifier {
     if (only != null && games.isNotEmpty) {
       games.removeWhere((g) => !only.contains(g.key));
       if (games.isEmpty) {
-        problems.add('No favourites yet. Press Ⓨ (or F) during a trailer to add one.');
+        problems.add('No favorites yet. Press Ⓨ (or F) during a trailer to add one.');
       }
     }
     if (disabledStores.isNotEmpty && games.isNotEmpty) {

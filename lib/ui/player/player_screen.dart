@@ -257,7 +257,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final added = await widget.favorites.toggle(game);
     if (!mounted) return;
     _toastTimer?.cancel();
-    setState(() => _toast = added ? '★  Added to favourites' : 'Removed from favourites');
+    setState(() => _toast = added ? '★  Added to favorites' : 'Removed from favorites');
     _toastTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _toast = null);
     });
@@ -371,7 +371,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 }
 
-/// Small, always-visible tags in the top-right corner: favourite, PS5,
+/// Small, always-visible tags in the top-right corner: favorite, PS5,
 /// not installed (Discovery Mode).
 class _CornerTags extends StatelessWidget {
   final Game game;
@@ -381,7 +381,7 @@ class _CornerTags extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tags = <Widget>[
-      if (favorite) const _Tag(icon: Icons.star_rounded, text: 'Favourite', color: Colors.amber),
+      if (favorite) const _Tag(icon: Icons.star_rounded, text: 'Favorite', color: Colors.amber),
       if (game.store == Store.playstation)
         const _Tag(icon: Icons.sports_esports, text: 'PS5 · Remote Play', color: Colors.lightBlueAccent)
       else if (game.isNotInstalled)
@@ -507,7 +507,7 @@ class _TitleOverlay extends StatelessWidget {
                         color: Colors.white, fontSize: 14, letterSpacing: 0.5)),
               ),
               const SizedBox(height: 8),
-              Text('$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favourite',
+              Text('$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favorite',
                   style: const TextStyle(color: Colors.white70, fontSize: 16)),
             ],
           ),
