@@ -26,6 +26,10 @@ class Settings {
   /// Play only games starred as favorites.
   final bool favoritesOnly;
 
+  /// Appearance: [AccentColor] and [AppearanceMode] names (see ui/app_theme.dart).
+  final String accentColor;
+  final String appearanceMode;
+
   /// Stop trailers (black screen, monitor may sleep) after this many
   /// minutes. 0 = no limit.
   final int playMinutes;
@@ -40,6 +44,8 @@ class Settings {
     this.discoveryMode = true,
     this.disabledStores = defaultDisabledStores,
     this.favoritesOnly = false,
+    this.accentColor = 'orange',
+    this.appearanceMode = 'dark',
   });
 
   /// Steam Web API details entered (only needed when Winhanced isn't used).
@@ -54,7 +60,9 @@ class Settings {
           int? playMinutes,
           bool? discoveryMode,
           Set<Store>? disabledStores,
-          bool? favoritesOnly}) =>
+          bool? favoritesOnly,
+          String? accentColor,
+          String? appearanceMode}) =>
       Settings(
         steamApiKey: steamApiKey ?? this.steamApiKey,
         steamId: steamId ?? this.steamId,
@@ -65,6 +73,8 @@ class Settings {
         discoveryMode: discoveryMode ?? this.discoveryMode,
         disabledStores: disabledStores ?? this.disabledStores,
         favoritesOnly: favoritesOnly ?? this.favoritesOnly,
+        accentColor: accentColor ?? this.accentColor,
+        appearanceMode: appearanceMode ?? this.appearanceMode,
       );
 }
 
@@ -79,6 +89,8 @@ class SettingsStore {
   static const _discoveryMode = 'library.discoveryMode';
   static const _disabledStores = 'library.disabledStores';
   static const _favoritesOnly = 'library.favoritesOnly';
+  static const _accentColor = 'appearance.accent';
+  static const _appearanceMode = 'appearance.mode';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -93,6 +105,8 @@ class SettingsStore {
       disabledStores: p.getStringList(_disabledStores)?.map(Store.byName).nonNulls.toSet() ??
           Settings.defaultDisabledStores,
       favoritesOnly: p.getBool(_favoritesOnly) ?? false,
+      accentColor: p.getString(_accentColor) ?? 'orange',
+      appearanceMode: p.getString(_appearanceMode) ?? 'dark',
     );
   }
 
@@ -107,5 +121,7 @@ class SettingsStore {
     await p.setBool(_discoveryMode, s.discoveryMode);
     await p.setStringList(_disabledStores, [for (final st in s.disabledStores) st.name]);
     await p.setBool(_favoritesOnly, s.favoritesOnly);
+    await p.setString(_accentColor, s.accentColor);
+    await p.setString(_appearanceMode, s.appearanceMode);
   }
 }

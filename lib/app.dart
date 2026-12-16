@@ -21,6 +21,7 @@ import 'sources/winhanced/winhanced_db.dart';
 import 'sources/winhanced/winhanced_library_source.dart';
 import 'trailers/steam_store/steam_search_trailer_provider.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
+import 'ui/app_theme.dart';
 import 'ui/player/player_screen.dart';
 import 'ui/settings/settings_screen.dart';
 
@@ -206,10 +207,12 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     return MaterialApp(
       title: 'TrailerSaver',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.deepOrange, brightness: Brightness.dark),
-      ),
+      theme: buildTheme(AccentColor.byName(settings?.accentColor), Brightness.light),
+      darkTheme: buildTheme(AccentColor.byName(settings?.accentColor), Brightness.dark),
+      // The player is always dark; the theme mode only affects settings.
+      themeMode: catalog != null
+          ? ThemeMode.dark
+          : AppearanceMode.byName(settings?.appearanceMode).themeMode,
       home: settings == null
           ? const Scaffold(backgroundColor: Colors.black)
           : catalog != null
@@ -235,6 +238,11 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                   winhancedFound: _s.hasWinhanced,
                   storeCounts: () async => await _s.winhanced?.countByStore() ?? const {},
                   favorites: _s.favorites,
+                  onAppearanceChanged: (s) async {
+                    // Apply right away so the user sees the new colours.
+                    setState(() => _settings = s);
+                    await _s.settingsStore.save(s);
+                  },
                 ),
     );
   }

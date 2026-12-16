@@ -100,26 +100,36 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _video = VideoController(_player);
     _player.setVolume(widget.settings.soundOn ? widget.settings.volume : 0);
 
-    _subs.add(_player.stream.completed.listen((done) {
-      if (done) _playNext();
-    }));
-    _subs.add(_player.stream.error.listen((error) {
-      log('Playback error for ${_currentTrailer?.url}: $error');
-      _skipCurrent();
-    }));
-    _subs.add(_player.stream.position.listen((pos) {
-      if (pos > Duration.zero) _stallTimer?.cancel();
-    }));
+    _subs.add(
+      _player.stream.completed.listen((done) {
+        if (done) _playNext();
+      }),
+    );
+    _subs.add(
+      _player.stream.error.listen((error) {
+        log('Playback error for ${_currentTrailer?.url}: $error');
+        _skipCurrent();
+      }),
+    );
+    _subs.add(
+      _player.stream.position.listen((pos) {
+        if (pos > Duration.zero) _stallTimer?.cancel();
+      }),
+    );
 
     _queue.addAll(widget.catalog.entries);
-    _subs.add(widget.catalog.added.listen((entry) {
-      _queue.add(entry);
-      if (_current == null) _playNext();
-    }));
+    _subs.add(
+      widget.catalog.added.listen((entry) {
+        _queue.add(entry);
+        if (_current == null) _playNext();
+      }),
+    );
     widget.catalog.addListener(_onCatalogChanged);
     _subs.add(ControllerInput.commands().listen(_onCommand));
     final limit = widget.settings.playMinutes;
-    if (limit > 0) _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
+    if (limit > 0) {
+      _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
+    }
     if (!_queue.isEmpty) _playNext();
   }
 
@@ -184,7 +194,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     for (var tries = 0; tries <= _queue.length; tries++) {
       final entry = _queue.next();
       if (entry == null) return null;
-      final usable = entry.trailers.where((t) => !_badUrls.contains(t.url)).toList();
+      final usable = entry.trailers
+          .where((t) => !_badUrls.contains(t.url))
+          .toList();
       if (usable.isNotEmpty) return (entry, (usable..shuffle()).first);
       // Every trailer of this game failed this session: drop the game.
       _queue.remove(entry);
@@ -257,7 +269,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final added = await widget.favorites.toggle(game);
     if (!mounted) return;
     _toastTimer?.cancel();
-    setState(() => _toast = added ? '★  Added to favorites' : 'Removed from favorites');
+    setState(
+      () => _toast = added ? '★  Added to favorites' : 'Removed from favorites',
+    );
     _toastTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _toast = null);
     });
@@ -303,7 +317,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _onMouseMove(PointerEvent event) {
-
     if (_inGrace) {
       _mouseAnchor = event.position;
       return;
@@ -350,7 +363,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 if (_timedOut)
                   const SizedBox.expand()
                 else if (_current != null)
-                  Video(controller: _video, controls: NoVideoControls, fill: Colors.black)
+                  Video(
+                    controller: _video,
+                    controls: NoVideoControls,
+                    fill: Colors.black,
+                  )
                 else
                   _Waiting(catalog: widget.catalog),
                 if (_current != null)
@@ -381,11 +398,24 @@ class _CornerTags extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tags = <Widget>[
-      if (favorite) const _Tag(icon: Icons.star_rounded, text: 'Favorite', color: Colors.amber),
+      if (favorite)
+        const _Tag(
+          icon: Icons.star_rounded,
+          text: 'Favorite',
+          color: Colors.amber,
+        ),
       if (game.store == Store.playstation)
-        const _Tag(icon: Icons.sports_esports, text: 'PS5 · Remote Play', color: Colors.lightBlueAccent)
+        const _Tag(
+          icon: Icons.sports_esports,
+          text: 'PS5 · Remote Play',
+          color: Colors.lightBlueAccent,
+        )
       else if (game.isNotInstalled)
-        const _Tag(icon: Icons.download_rounded, text: 'Not installed', color: Colors.amber),
+        const _Tag(
+          icon: Icons.download_rounded,
+          text: 'Not installed',
+          color: Colors.amber,
+        ),
     ];
     if (tags.isEmpty) return const SizedBox.shrink();
     return Positioned(
@@ -395,7 +425,8 @@ class _CornerTags extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            for (final t in tags) Padding(padding: const EdgeInsets.only(bottom: 8), child: t),
+            for (final t in tags)
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: t),
           ],
         ),
       ),
@@ -425,9 +456,14 @@ class _Tag extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 18),
             const SizedBox(width: 6),
-            Text(text,
-                style: const TextStyle(
-                    color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
+            Text(
+              text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ],
         ),
       ),
@@ -453,7 +489,10 @@ class _Toast extends StatelessWidget {
               color: Colors.black.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 16)),
+            child: Text(
+              text,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+            ),
           ),
         ),
       ),
@@ -469,47 +508,69 @@ class _TitleOverlay extends StatelessWidget {
   const _TitleOverlay({required this.game, required this.visible});
 
   String get _hint => switch (game.action) {
-        LaunchAction.play => 'Enter / Ⓐ to play',
-        LaunchAction.install => 'Enter / Ⓐ to install',
-        LaunchAction.openInWinhanced => 'Enter / Ⓐ to open in Winhanced',
-      };
+    LaunchAction.play => 'Enter / Ⓐ to play',
+    LaunchAction.install => 'Enter / Ⓐ to install',
+    LaunchAction.openInWinhanced => 'Enter / Ⓐ to open in Winhanced',
+  };
 
   @override
   Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
     return Positioned(
       left: 48,
       bottom: 48,
       child: AnimatedOpacity(
         opacity: visible ? 1 : 0,
         duration: const Duration(milliseconds: 600),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(game.title,
+        child: ClipRRect(
+          // Clip instead of borderRadius: rounded corners can't be combined
+          // with a one-sided border.
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.6),
+              border: Border(left: BorderSide(color: accent, width: 4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  game.title,
                   style: const TextStyle(
-                      color: Colors.white, fontSize: 28, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.white38),
-                  borderRadius: BorderRadius.circular(4),
+                    color: Colors.white,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                child: Text(game.systemLabel,
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.25),
+                    border: Border.all(color: accent),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    game.systemLabel,
                     style: const TextStyle(
-                        color: Colors.white, fontSize: 14, letterSpacing: 0.5)),
-              ),
-              const SizedBox(height: 8),
-              Text('$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favorite',
-                  style: const TextStyle(color: Colors.white70, fontSize: 16)),
-            ],
+                      color: Colors.white,
+                      fontSize: 14,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favorite',
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -531,7 +592,10 @@ class _Notice extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(14),
           color: Colors.red.shade900.withValues(alpha: 0.85),
-          child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 16)),
+          child: Text(
+            text,
+            style: const TextStyle(color: Colors.white, fontSize: 16),
+          ),
         ),
       ),
     );
@@ -549,17 +613,21 @@ class _Waiting extends StatelessWidget {
       listenable: catalog,
       builder: (context, _) {
         final (text, busy) = switch (catalog.status) {
-          CatalogStatus.idle || CatalogStatus.loadingLibrary =>
-            ('Loading your library…', true),
+          CatalogStatus.idle ||
+          CatalogStatus.loadingLibrary => ('Loading your library…', true),
           CatalogStatus.findingTrailers => (
-              'Finding trailers… ${catalog.checkedGames} of ${catalog.totalGames} games checked',
-              true
-            ),
-          CatalogStatus.failed => (catalog.message ?? 'Something went wrong.', false),
+            'Finding trailers… ${catalog.checkedGames} of ${catalog.totalGames} games checked',
+            true,
+          ),
+          CatalogStatus.failed => (
+            catalog.message ?? 'Something went wrong.',
+            false,
+          ),
           CatalogStatus.done => (
-              catalog.message ?? 'None of your games have a trailer we could play.',
-              false
-            ),
+            catalog.message ??
+                'None of your games have a trailer we could play.',
+            false,
+          ),
         };
         return Center(
           child: Padding(
@@ -567,14 +635,19 @@ class _Waiting extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (busy) const CircularProgressIndicator(color: Colors.white54),
+                if (busy)
+                  const CircularProgressIndicator(color: Colors.white54),
                 const SizedBox(height: 24),
-                Text(text,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white70, fontSize: 20)),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 20),
+                ),
                 const SizedBox(height: 12),
-                const Text('Press any key or button to go back',
-                    style: TextStyle(color: Colors.white38, fontSize: 14)),
+                const Text(
+                  'Press any key or button to go back',
+                  style: TextStyle(color: Colors.white38, fontSize: 14),
+                ),
               ],
             ),
           ),

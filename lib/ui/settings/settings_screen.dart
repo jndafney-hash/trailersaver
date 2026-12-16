@@ -5,6 +5,7 @@ import '../../core/result.dart';
 import '../../platform/windows_screensaver.dart';
 import '../../services/favorites_store.dart';
 import '../../services/settings_store.dart';
+import '../app_theme.dart';
 
 /// First-run and settings screen.
 class SettingsScreen extends StatefulWidget {
@@ -24,6 +25,10 @@ class SettingsScreen extends StatefulWidget {
 
   final FavoritesStore favorites;
 
+  /// Called when the accent colour or light/dark mode changes, so the app
+  /// can repaint immediately.
+  final Future<void> Function(Settings) onAppearanceChanged;
+
   const SettingsScreen({
     super.key,
     required this.initial,
@@ -33,6 +38,7 @@ class SettingsScreen extends StatefulWidget {
     required this.winhancedFound,
     required this.storeCounts,
     required this.favorites,
+    required this.onAppearanceChanged,
     this.error,
   });
 
@@ -50,6 +56,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _discoveryMode = widget.initial.discoveryMode;
   late bool _favoritesOnly = widget.initial.favoritesOnly;
   late Set<Store> _disabledStores = {...widget.initial.disabledStores};
+  late AccentColor _accent = AccentColor.byName(widget.initial.accentColor);
+  late AppearanceMode _mode = AppearanceMode.byName(widget.initial.appearanceMode);
   bool _hideKey = true;
   late final Future<Map<Store, int>> _counts = widget.storeCounts();
 
@@ -63,7 +71,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         discoveryMode: _discoveryMode,
         favoritesOnly: _favoritesOnly,
         disabledStores: _disabledStores,
+        accentColor: _accent.name,
+        appearanceMode: _mode.name,
       );
+
+  void _setAppearance({AccentColor? accent, AppearanceMode? mode}) {
+    setState(() {
+      _accent = accent ?? _accent;
+      _mode = mode ?? _mode;
+    });
+    widget.onAppearanceChanged(_current);
+  }
 
   bool get _canStart => widget.winhancedFound || _current.hasSteamAccount;
 
@@ -286,6 +304,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+
+                // ── Appearance ───────────────────────────────────────────
+                heading('Appearance'),
+                SegmentedButton<AppearanceMode>(
+                  segments: [
+                    for (final m in AppearanceMode.values)
+                      ButtonSegment(value: m, label: Text(m.label)),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: (s) => _setAppearance(mode: s.first),
+                ),
+                const SizedBox(height: 16),
+                Text('Accent color', style: theme.textTheme.bodyMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final a in AccentColor.values)
+                      Tooltip(
+                        message: a.label,
+                        child: InkResponse(
+                          onTap: () => _setAppearance(accent: a),
+                          radius: 24,
+                          child: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: a.color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                width: 3,
+                                color: a == _accent
+                                    ? theme.colorScheme.onSurface
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: a == _accent
+                                ? const Icon(Icons.check, color: Colors.white)
+                                : null,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text('Also used for the game name card on trailers.',
+                    style: theme.textTheme.bodySmall),
 
                 // ── Sound ────────────────────────────────────────────────
                 heading('Sound'),

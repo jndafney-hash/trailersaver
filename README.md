@@ -64,6 +64,9 @@ Xbox, PS5, or the console for emulated games).
 listed under *Favorites* in settings, and **Favorites only** plays just
 those.
 
+**Appearance:** pick Dark, Light or Match Windows, and an accent color, in
+settings. The accent also colors the game name card on trailers.
+
 **Systems:** switch individual stores on or off in settings. PlayStation is
 off by default: PS5 games run on your console, so Enter/Ⓐ opens Winhanced
 where you can start Remote Play.
