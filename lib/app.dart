@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'platform/android_bridge.dart';
 import 'platform/android_updater.dart';
+import 'platform/app_home.dart';
 import 'platform/app_updater.dart';
 import 'platform/extra_monitors.dart';
 import 'platform/monitors.dart';
@@ -282,6 +283,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     Power.startWatching();
     _s.settingsStore.load().then((settings) async {
       await _s.findEsde(settings);
+      if (!widget.extraCopy) AppHome.settle(settings);
       _s.offlineSync.configure(settings);
       _s.offlineSync.paused = () => AppServices.saving(_settings ?? settings);
       if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time

@@ -40,7 +40,7 @@ class WindowsScreensaver {
     }
     try {
       final scr = await _scrFile();
-      final path = _shortPath(scr.path);
+      final path = shortPath(scr.path);
       await _reg(['add', _desktopKey, '/v', 'SCRNSAVE.EXE', '/t', 'REG_SZ', '/d', path, '/f']);
       // These two also tell running Windows about the change right away.
       _spi(_spiSetScreenSaveTimeout, idleMinutes * 60);
@@ -65,6 +65,18 @@ class WindowsScreensaver {
     }
   }
 
+  /// The screensaver Windows will start (SCRNSAVE.EXE), or null.
+  static Future<String?> currentPath() async {
+    if (!isSupported) return null;
+    final r = await Process.run('reg', ['query', _desktopKey, '/v', 'SCRNSAVE.EXE']);
+    if (r.exitCode != 0) return null;
+    final m = RegExp(
+      r'SCRNSAVE\.EXE\s+REG_SZ\s+(.+)',
+      caseSensitive: false,
+    ).firstMatch('${r.stdout}');
+    return m?.group(1)?.trim();
+  }
+
   /// Opens Windows' own Screen Saver Settings dialog.
   static Future<void> openWindowsSettings() async {
     if (!isSupported) return;
@@ -78,21 +90,25 @@ class WindowsScreensaver {
 
   static void _spi(int action, int param) {
     final user32 = DynamicLibrary.open('user32.dll');
-    final fn = user32.lookupFunction<
-        Int32 Function(Uint32, Uint32, Pointer<Void>, Uint32),
-        int Function(int, int, Pointer<Void>, int)>('SystemParametersInfoW');
+    final fn = user32
+        .lookupFunction<
+          Int32 Function(Uint32, Uint32, Pointer<Void>, Uint32),
+          int Function(int, int, Pointer<Void>, int)
+        >('SystemParametersInfoW');
     if (fn(action, param, nullptr, _spifUpdateAndBroadcast) == 0) {
       throw 'SystemParametersInfo($action) failed';
     }
   }
 
   /// Windows is most reliable with a space-free (8.3) path for SCRNSAVE.EXE.
-  static String _shortPath(String longPath) {
+  static String shortPath(String longPath) {
     if (!longPath.contains(' ')) return longPath;
     final kernel32 = DynamicLibrary.open('kernel32.dll');
-    final fn = kernel32.lookupFunction<
-        Uint32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32),
-        int Function(Pointer<Utf16>, Pointer<Utf16>, int)>('GetShortPathNameW');
+    final fn = kernel32
+        .lookupFunction<
+          Uint32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32),
+          int Function(Pointer<Utf16>, Pointer<Utf16>, int)
+        >('GetShortPathNameW');
     final input = longPath.toNativeUtf16();
     final output = calloc<Uint16>(1024).cast<Utf16>();
     try {

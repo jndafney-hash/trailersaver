@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
+import 'platform/app_home.dart';
 import 'platform/extra_monitors.dart';
 import 'platform/idle_watcher.dart';
 import 'platform/window.dart';
@@ -39,6 +40,9 @@ Future<void> main(List<String> args) async {
   // Windows' little preview monitor: we don't draw one, just quit (returning
   // from main would leave an empty window open).
   if (launch.preview) exit(0);
+
+  // Any copy of TrailerSaver opens the newest one, from its home folder.
+  if (!args.contains('--child') && await AppHome.handOver(args)) exit(0);
 
   WidgetsFlutterBinding.ensureInitialized();
   // Background idle timer (Windows): no window, no player.

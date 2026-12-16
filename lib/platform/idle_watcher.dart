@@ -27,11 +27,17 @@ abstract final class IdleWatcher {
   /// Starts with Windows from now on, and right away.
   static Future<void> enable() async {
     if (!isSupported) return;
+    await register();
+    await Process.start(Platform.resolvedExecutable, ['--watch'], mode: ProcessStartMode.detached);
+  }
+
+  /// Starts with Windows, from this copy's folder.
+  static Future<void> register() async {
+    if (!isSupported) return;
     final exe = Platform.resolvedExecutable;
     await Process.run('reg', [
       'add', _runKey, '/v', _runValue, '/t', 'REG_SZ', '/d', '"$exe" --watch', '/f', //
     ]);
-    await Process.start(exe, ['--watch'], mode: ProcessStartMode.detached);
   }
 
   /// No longer starts with Windows; a running watcher sees the setting and

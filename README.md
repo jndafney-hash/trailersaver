@@ -163,6 +163,12 @@ corner. A saved trailer is also used when you're online, which saves data.
 
 ## Updates
 
+TrailerSaver keeps one permanent copy in `%LOCALAPPDATA%\Programs\TrailerSaver`
+(with Start menu and desktop shortcuts). The first time you open any
+trailersaver.exe it moves itself there; after that, whichever copy you open
+(an old download, a Winhanced entry pointing at it, the screensaver) starts
+the newest version from that folder, and updates always go there.
+
 Settings → **Updates** shows your build number. TrailerSaver checks for a
 newer build each time you open settings, and **Update now** downloads it,
 installs it and restarts. Your settings, favorites and saved trailers are

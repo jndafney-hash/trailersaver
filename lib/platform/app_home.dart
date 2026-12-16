@@ -1,0 +1,128 @@
+import 'dart:io';
+
+import '../core/app_version.dart';
+import '../core/log.dart';
+import '../services/settings_store.dart';
+import 'app_updater.dart';
+import 'idle_watcher.dart';
+import 'windows_screensaver.dart';
+
+/// TrailerSaver's one permanent folder on Windows:
+/// `%LOCALAPPDATA%\Programs\TrailerSaver`. Updates go there, the Start menu
+/// and desktop shortcuts, screensaver and idle timer point there, and any
+/// other copy (an old download, a Winhanced shortcut to it, the zip
+/// folder) just opens the newest TrailerSaver from there. So whichever
+/// trailersaver.exe you open, you get the latest version.
+abstract final class AppHome {
+  static bool get _applies => Platform.isWindows && AppVersion.build > 0;
+
+  static Directory? get dir {
+    final local = Platform.environment['LOCALAPPDATA'];
+    return local == null ? null : Directory('$local\\Programs\\TrailerSaver');
+  }
+
+  static bool get runningFromHome {
+    final home = dir;
+    if (home == null) return false;
+    return AppUpdater.installDir.path.toLowerCase() == home.path.toLowerCase();
+  }
+
+  /// Version installed in the home folder (0 = none).
+  static int _homeBuild(Directory home) {
+    try {
+      if (!File('${home.path}\\trailersaver.exe').existsSync()) return 0;
+      return int.tryParse(File('${home.path}\\build.txt').readAsStringSync().trim()) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Called first thing. Returns true if this copy should quit because the
+  /// home folder's TrailerSaver takes over (with the same [args]).
+  static Future<bool> handOver(List<String> args) async {
+    if (!_applies) return false;
+    final home = dir;
+    if (home == null) return false;
+    if (runningFromHome) {
+      _noteBuild(home);
+      return false;
+    }
+    final installed = _homeBuild(home);
+    try {
+      if (installed >= AppVersion.build) {
+        // The home copy is as new or newer: open that instead.
+        await Process.start(
+          '${home.path}\\trailersaver.exe',
+          args,
+          mode: ProcessStartMode.detached,
+        );
+        log('Opened TrailerSaver $installed from ${home.path}');
+        return true;
+      }
+      // This copy is newer (or the first one): it becomes the home copy.
+      log('Moving build ${AppVersion.build} to ${home.path}');
+      final moved = await AppUpdater.moveTo(home, args);
+      return moved.isOk;
+    } catch (e) {
+      log('Could not use the home folder', error: e);
+      return false;
+    }
+  }
+
+  static void _noteBuild(Directory home) {
+    try {
+      final f = File('${home.path}\\build.txt');
+      final text = '${AppVersion.build}';
+      if (!f.existsSync() || f.readAsStringSync().trim() != text) f.writeAsStringSync(text);
+    } catch (_) {}
+  }
+
+  /// Once settings are loaded (home copy only): shortcuts, and make the
+  /// screensaver and idle timer point at this folder.
+  static Future<void> settle(Settings settings) async {
+    if (!_applies || !runningFromHome) return;
+    final home = dir!;
+    final exe = '${home.path}\\trailersaver.exe';
+    try {
+      final marker = File('${home.path}\\shortcuts.done');
+      if (!marker.existsSync()) {
+        await _shortcuts(exe);
+        marker.writeAsStringSync('ok');
+      }
+      if (settings.idleWatcher) await IdleWatcher.register();
+      final scr = await WindowsScreensaver.currentPath();
+      if (scr != null &&
+          scr.toLowerCase().contains('trailersaver') &&
+          !scr.toLowerCase().startsWith(home.path.toLowerCase()) &&
+          !scr.toLowerCase().startsWith(_short(home.path))) {
+        await WindowsScreensaver.install(idleMinutes: settings.screensaverMinutes);
+        log('Screensaver now points at ${home.path}');
+      }
+    } catch (e) {
+      log('Home folder setup', error: e);
+    }
+  }
+
+  static String _short(String p) => WindowsScreensaver.shortPath(p).toLowerCase();
+
+  /// Start menu and desktop shortcuts to the home copy.
+  static Future<void> _shortcuts(String exe) async {
+    const script = r'''
+param([string]$Exe)
+$shell = New-Object -ComObject WScript.Shell
+$places = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))
+foreach ($p in $places) {
+  $s = $shell.CreateShortcut((Join-Path $p 'TrailerSaver.lnk'))
+  $s.TargetPath = $Exe
+  $s.WorkingDirectory = Split-Path $Exe
+  $s.Save()
+}
+''';
+    final f = File('${Directory.systemTemp.path}\\trailersaver-shortcuts.ps1');
+    await f.writeAsString(script);
+    await Process.run('powershell.exe', [
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', //
+      '-File', f.path, '-Exe', exe,
+    ]);
+  }
+}

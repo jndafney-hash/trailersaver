@@ -91,6 +91,35 @@ class AppUpdater {
     }
   }
 
+  /// Copies the running TrailerSaver's folder into [target] with the same
+  /// script as updates (after this app quits), then starts it there with
+  /// [args]. On Ok the caller should quit right away.
+  static Future<Result<void>> moveTo(Directory target, List<String> args) async {
+    try {
+      final work = _work;
+      if (!await work.exists()) await work.create(recursive: true);
+      final script = File('${work.path}\\update.ps1');
+      await script.writeAsString(_script);
+      await target.create(recursive: true);
+      await Process.start('powershell.exe', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', //
+        '-File', script.path,
+        '-ProcessId', '$pid',
+        '-Source', installDir.path,
+        '-Target', target.path,
+        '-Exe', '${target.path}\\trailersaver.exe',
+        if (args.isNotEmpty) ...[
+          '-ExeArgs',
+          args.map((a) => a.contains(' ') ? '"$a"' : a).join(' '),
+        ],
+      ], mode: ProcessStartMode.detached);
+      return const Ok(null);
+    } catch (e) {
+      log('Move to home folder failed', error: e);
+      return Err(Failure(FailureKind.invalidInput, '$e'));
+    }
+  }
+
   static Future<bool> _canWrite(Directory dir) async {
     final probe = File('${dir.path}\\.update-check');
     try {
@@ -137,8 +166,10 @@ class AppUpdater {
       if (!logFile.existsSync()) return null;
       final lines = logFile.readAsLinesSync().where((l) => l.trim().isNotEmpty).toList();
       logFile.renameSync('${logFile.path}.seen');
-      final last = lines.lastWhere((l) => l.contains('UPDATED') || l.contains('FAILED'),
-          orElse: () => '');
+      final last = lines.lastWhere(
+        (l) => l.contains('UPDATED') || l.contains('FAILED'),
+        orElse: () => '',
+      );
       if (last.contains('UPDATED')) return (true, 'Update installed.');
       if (last.contains('FAILED')) {
         return (false, 'The last update didn\'t install: ${last.split('FAILED:').last.trim()}');
@@ -159,9 +190,9 @@ class AppUpdater {
   /// checks the program really changed, then starts TrailerSaver again.
   /// Writes update.log next to the zip; the app reads it on the next start.
   static const _script = r'''
-param([int]$ProcessId, [string]$Zip, [string]$Target, [string]$Exe)
+param([int]$ProcessId, [string]$Zip, [string]$Source, [string]$Target, [string]$Exe, [string]$ExeArgs)
 $ErrorActionPreference = 'Stop'
-$work = Split-Path $Zip
+$work = Split-Path $MyInvocation.MyCommand.Path
 $log = Join-Path $work 'update.log'
 function Log($m) { "$(Get-Date -Format s) $m" | Out-File -FilePath $log -Append -Encoding utf8 }
 try {
@@ -177,12 +208,16 @@ try {
     Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 1
 
-  $new = Join-Path $work 'new'
-  if (Test-Path $new) { Remove-Item $new -Recurse -Force }
-  Expand-Archive -LiteralPath $Zip -DestinationPath $new -Force
-  $root = $new
+  if ($Source) {
+    $root = $Source  # moving an unpacked copy into TrailerSaver's home folder
+  } else {
+    $new = Join-Path $work 'new'
+    if (Test-Path $new) { Remove-Item $new -Recurse -Force }
+    Expand-Archive -LiteralPath $Zip -DestinationPath $new -Force
+    $root = $new
+  }
   if (-not (Test-Path (Join-Path $root 'trailersaver.exe'))) {
-    $sub = Get-ChildItem -LiteralPath $new -Directory |
+    $sub = Get-ChildItem -LiteralPath $root -Directory |
       Where-Object { Test-Path (Join-Path $_.FullName 'trailersaver.exe') } | Select-Object -First 1
     if (-not $sub) { throw 'trailersaver.exe is missing from the download' }
     $root = $sub.FullName
@@ -191,7 +226,8 @@ try {
   # File by file, so folders are merged, never nested.
   $files = Get-ChildItem -LiteralPath $root -Recurse -File
   foreach ($f in $files) {
-    $rel = $f.FullName.Substring($root.Length).TrimStart('\')
+    $rel = $f.FullName.Substring($root.TrimEnd('\').Length).TrimStart('\')
+    if ($rel -like 'build.txt') { continue }
     $dest = Join-Path $Target $rel
     $dir = Split-Path $dest
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -216,6 +252,6 @@ try {
 } catch {
   Log "FAILED: $($_.Exception.Message)"
 }
-Start-Process -FilePath $Exe
+if ($ExeArgs) { Start-Process -FilePath $Exe -ArgumentList $ExeArgs } else { Start-Process -FilePath $Exe }
 ''';
 }
