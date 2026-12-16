@@ -68,7 +68,7 @@ You can also start playback directly with `trailersaver.exe --play`.
   and fetches your library and trailers again.
 
 Settings (including the API key) are stored only on this PC, in
-`%APPDATA%\com.trailersaver\trailersaver`.
+`%APPDATA%\com.trailersaver\TrailerSaver`.
 
 ## For developers
 
