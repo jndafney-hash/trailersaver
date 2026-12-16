@@ -37,7 +37,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release
+      # The build number lets the app's "Check for updates" compare versions.
+      - run: flutter build windows --release --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=APP_COMMIT=${{ github.sha }}
 
       - name: Package zip
         shell: pwsh
@@ -65,5 +66,13 @@ jobs:
             gh release create latest --title "Latest build" --prerelease \
               --notes "Built automatically from the newest code on main."
           gh release upload latest TrailerSaver-windows.zip --clobber
+          # Read by the app's "Check for updates". Uploaded after the zip so
+          # the app never sees a version whose zip isn't there yet.
+          NOTES=$(git log -1 --pretty=%s | python -c "import json,sys;print(json.dumps(sys.stdin.read().strip()))")
+          SIZE=$(stat -c %s TrailerSaver-windows.zip)
+          printf '{"build": %s, "commit": "%s", "zip": "TrailerSaver-windows.zip", "zipBytes": %s, "notes": %s}\n' \
+            "${{ github.run_number }}" "${{ github.sha }}" "$SIZE" "$NOTES" > version.json
+          cat version.json
+          gh release upload latest version.json --clobber
           gh release edit latest --target "${{ github.sha }}" \
-            --notes "Built automatically from commit ${{ github.sha }}."
+            --notes "Build ${{ github.run_number }}, from commit ${{ github.sha }}."

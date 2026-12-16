@@ -89,6 +89,32 @@ settings screen if you want audio.
 the trailers stop and the screen goes black, so your monitor can switch off
 as usual. Any key, button or mouse movement then exits.
 
+## Offline mode
+
+Normally trailers stream from Steam, so they need internet. **Offline mode**
+(in settings) keeps trailers on your PC so they also play without it:
+
+- **Off / Favorites / All games**: which trailers to keep. Favorites keeps only
+  games you starred (unstarring one deletes its saved trailer).
+- **Quality**: HD (about 50–150 MB per trailer) or Smaller (about 480p,
+  10–30 MB).
+- **Storage limit**: when it's reached, TrailerSaver stops saving new trailers
+  (it never deletes old ones by itself).
+- Trailers save in the background while TrailerSaver plays, or press
+  **Download now**. The box shows how much space they use. **Delete saved
+  trailers** removes them all.
+
+Without internet only saved trailers play, with a small "Offline" note in the
+corner. A saved trailer is also used when you're online, which saves data.
+
+## Updates
+
+Settings → **Updates** shows your build number. TrailerSaver checks for a
+newer build each time you open settings, and **Update now** downloads it,
+installs it and restarts. Your settings, favorites and saved trailers are
+kept. This won't work if the TrailerSaver folder is in Program Files: keep it
+somewhere like Documents.
+
 ## Use it as your Windows screensaver (optional)
 
 1. Put the extracted folder somewhere permanent first (for example

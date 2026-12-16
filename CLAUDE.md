@@ -175,6 +175,25 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   and show black (releases the wakelock so the monitor can sleep); any
   input then exits.
 
+## Offline mode and updates
+
+- `services/offline_store.dart`: one trailer per game under
+  `<app support>/offline_trailers/<key>/` + `index.json`. Plain MP4/WebM
+  (`Trailer.hdFile`/`sdFile`) when Steam has them, else the HLS stream saved
+  as local playlists + segments (`services/hls.dart`); DASH-only can't be
+  saved. Interrupted downloads (`*.part`) are cleaned at start.
+- `services/offline_sync.dart`: one download at a time, favorites first,
+  fed by the player's catalog and "Download now". Storage limit = stop
+  saving, never evict. Favorites mode prunes unstarred games.
+- Player: a saved trailer is always played instead of streaming. Offline
+  (`services/connectivity.dart` probe at start / after a stream error),
+  only saved trailers play. Catalog treats a saved trailer as a cache hit.
+- Updates: CI builds with `--dart-define=APP_BUILD=<run number>` and
+  uploads `version.json` to the `latest` release (repo must stay public).
+  `services/updates.dart` compares builds; `platform/app_updater.dart`
+  downloads the zip and runs a PowerShell script that waits for the app to
+  exit, copies the files over the app folder and restarts it.
+
 ## Windows screensaver
 
 - Same exe, copied to `TrailerSaver.scr` (CI does this; the app also copies

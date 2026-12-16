@@ -3,18 +3,24 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'core/app_version.dart';
 import 'core/cache/json_cache.dart';
 import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
 import 'core/library_source.dart';
+import 'platform/app_updater.dart';
 import 'platform/steam_paths.dart';
 import 'platform/winhanced_paths.dart';
 import 'platform/window.dart';
 import 'services/catalog.dart';
+import 'services/connectivity.dart';
 import 'services/fallback_library_source.dart';
 import 'services/favorites_store.dart';
 import 'services/launcher.dart';
+import 'services/offline_store.dart';
+import 'services/offline_sync.dart';
 import 'services/settings_store.dart';
+import 'services/updates.dart';
 import 'sources/steam/steam_library_source.dart';
 import 'sources/steam/steam_local_library.dart';
 import 'sources/winhanced/winhanced_db.dart';
@@ -41,22 +47,35 @@ class AppServices {
   /// Winhanced's library.db, if Winhanced is installed here.
   final String? winhancedDbPath;
 
+  /// Trailers kept on this PC, and the background saver.
+  final OfflineStore offlineStore;
+  final OfflineSync offlineSync;
+
+  final Updates updates;
+
   AppServices._(
-      this.fetcher,
-      this.settingsStore,
-      this.favorites,
-      this.launcher,
-      this.steamLibraryCache,
-      this.steamTrailerCache,
-      this.steamMatchCache,
-      this.steamStoreLimiter,
-      this.winhancedDbPath);
+    this.fetcher,
+    this.settingsStore,
+    this.favorites,
+    this.launcher,
+    this.steamLibraryCache,
+    this.steamTrailerCache,
+    this.steamMatchCache,
+    this.steamStoreLimiter,
+    this.winhancedDbPath,
+    this.offlineStore,
+    this.offlineSync,
+    this.updates,
+  );
 
   static Future<AppServices> create(Directory cacheDir) async {
     final favorites = FavoritesStore();
     await favorites.load();
+    final client = http.Client();
+    final fetcher = HttpFetcher(client);
+    final offline = await OfflineStore.open(cacheDir, client);
     return AppServices._(
-      HttpFetcher(http.Client()),
+      fetcher,
       SettingsStore(),
       favorites,
       Launcher(),
@@ -65,8 +84,26 @@ class AppServices {
       await JsonCache.open(cacheDir, 'steam_title_matches'),
       RateLimiter(const Duration(milliseconds: 1600)),
       winhancedLibraryPath(),
+      offline,
+      OfflineSync(offline, favorites),
+      Updates(
+        fetcher: fetcher,
+        currentBuild: AppVersion.build,
+        installer: AppUpdater.isSupported ? AppUpdater.install : null,
+      ),
     );
   }
+
+  /// The library as "Download now" should see it: favorites mode looks
+  /// only at favorites (whatever their system); all-games mode at what
+  /// would play.
+  Catalog buildOfflineCatalog(Settings s) => buildCatalog(
+    OfflineMode.byName(s.offlineMode) == OfflineMode.favorites
+        ? s.copyWith(favoritesOnly: true, discoveryMode: true, disabledStores: {})
+        : s,
+  );
+
+  Future<bool> checkOnline() => isOnline(fetcher.client);
 
   bool get hasWinhanced {
     final p = winhancedDbPath;
@@ -83,16 +120,16 @@ class AppServices {
   /// the Steam Web API if Winhanced can't be read. New sources go here
   /// (see CLAUDE.md).
   LibrarySource librarySource(Settings settings) => FallbackLibrarySource([
-        ?winhanced,
-        if (settings.hasSteamAccount)
-          SteamLibrarySource(
-            local: SteamLocalLibrary(findSteamRoot: findSteamRoot),
-            fetcher: fetcher,
-            cache: steamLibraryCache,
-            apiKey: settings.steamApiKey,
-            steamIdInput: settings.steamId,
-          ),
-      ]);
+    ?winhanced,
+    if (settings.hasSteamAccount)
+      SteamLibrarySource(
+        local: SteamLocalLibrary(findSteamRoot: findSteamRoot),
+        fetcher: fetcher,
+        cache: steamLibraryCache,
+        apiKey: settings.steamApiKey,
+        steamIdInput: settings.steamId,
+      ),
+  ]);
 
   Catalog buildCatalog(Settings settings) {
     final steamStore = SteamStoreTrailerProvider(
@@ -104,6 +141,7 @@ class AppServices {
       discoveryMode: settings.discoveryMode,
       disabledStores: settings.disabledStores,
       onlyKeys: settings.favoritesOnly ? favorites.keys : null,
+      savedTrailer: (g) => offlineStore[g.key]?.asTrailer,
       sources: [librarySource(settings)],
       providers: [
         steamStore,
@@ -154,13 +192,23 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   void initState() {
     super.initState();
     _s.settingsStore.load().then((settings) {
+      _s.offlineSync.configure(settings);
       setState(() => _settings = settings);
-      if (widget.screensaverMode && _s.canStart(settings)) _start(settings);
+      if (widget.screensaverMode) {
+        if (_s.canStart(settings)) _start(settings);
+      } else {
+        _s.updates.check();
+      }
     });
   }
 
+  bool _online = true;
+
   Future<void> _start(Settings settings) async {
     await _s.settingsStore.save(settings);
+    _s.offlineSync.configure(settings);
+    // Without internet, only trailers saved on this PC can play.
+    _online = await _s.checkOnline();
     final catalog = _s.buildCatalog(settings)..addListener(_onCatalogChanged);
     setState(() {
       _settings = settings;
@@ -168,7 +216,31 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       _catalog = catalog;
     });
     await AppWindow.setFullScreen(true);
+    // Save trailers in the background while they play (offline mode).
+    if (_online) _s.offlineSync.watch(catalog);
     catalog.load();
+  }
+
+  /// Settings changed under "Offline mode": apply them right away.
+  Future<void> _offlineChanged(Settings s) async {
+    _settings = s;
+    await _s.settingsStore.save(s);
+    _s.offlineSync.configure(s);
+    await _s.offlineSync.pruneUnwanted();
+  }
+
+  Future<void> _downloadNow(Settings s) async {
+    await _offlineChanged(s);
+    _s.offlineSync.downloadNow(_s.buildOfflineCatalog(s));
+  }
+
+  Future<void> _installUpdate() async {
+    await _s.updates.install();
+    if (_s.updates.state == UpdateState.installing) {
+      _s.offlineSync.stop();
+      await _s.flush();
+      await AppWindow.quit();
+    }
   }
 
   /// If nothing at all could be loaded, go back to settings and say why.
@@ -216,34 +288,42 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       home: settings == null
           ? const Scaffold(backgroundColor: Colors.black)
           : catalog != null
-              ? PlayerScreen(
-                  key: ObjectKey(catalog),
-                  catalog: catalog,
-                  settings: settings,
-                  launcher: _s.launcher,
-                  favorites: _s.favorites,
-                  onExit: _stop,
-                  onLaunched: _quitAfterLaunch,
-                )
-              : SettingsScreen(
-                  key: ValueKey(_error),
-                  initial: settings,
-                  error: _error,
-                  onStart: _start,
-                  onClearCache: _s.clearCaches,
-                  onSave: (s) async {
-                    await _s.settingsStore.save(s);
-                    _settings = s;
-                  },
-                  winhancedFound: _s.hasWinhanced,
-                  storeCounts: () async => await _s.winhanced?.countByStore() ?? const {},
-                  favorites: _s.favorites,
-                  onAppearanceChanged: (s) async {
-                    // Apply right away so the user sees the new colours.
-                    setState(() => _settings = s);
-                    await _s.settingsStore.save(s);
-                  },
-                ),
+          ? PlayerScreen(
+              key: ObjectKey(catalog),
+              catalog: catalog,
+              settings: settings,
+              launcher: _s.launcher,
+              favorites: _s.favorites,
+              offline: _s.offlineStore,
+              startOnline: _online,
+              checkOnline: _s.checkOnline,
+              onExit: _stop,
+              onLaunched: _quitAfterLaunch,
+            )
+          : SettingsScreen(
+              key: ValueKey(_error),
+              initial: settings,
+              error: _error,
+              onStart: _start,
+              onClearCache: _s.clearCaches,
+              onSave: (s) async {
+                await _s.settingsStore.save(s);
+                _settings = s;
+              },
+              winhancedFound: _s.hasWinhanced,
+              storeCounts: () async => await _s.winhanced?.countByStore() ?? const {},
+              favorites: _s.favorites,
+              offlineSync: _s.offlineSync,
+              onOfflineChanged: _offlineChanged,
+              onDownloadNow: _downloadNow,
+              updates: _s.updates,
+              onInstallUpdate: _installUpdate,
+              onAppearanceChanged: (s) async {
+                // Apply right away so the user sees the new colours.
+                setState(() => _settings = s);
+                await _s.settingsStore.save(s);
+              },
+            ),
     );
   }
 }

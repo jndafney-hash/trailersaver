@@ -59,10 +59,12 @@ class SteamStoreTrailerProvider implements TrailerProvider {
     final hit = cachedForAppId(appId);
     if (hit != null) return Ok(hit);
 
-    final uri = Uri.https('store.steampowered.com', '/api/appdetails',
-        {'appids': appId, 'cc': countryCode, 'l': 'english'});
-    final response =
-        await fetcher.getJson(uri, limiter: limiter, forbiddenIsRateLimit: true);
+    final uri = Uri.https('store.steampowered.com', '/api/appdetails', {
+      'appids': appId,
+      'cc': countryCode,
+      'l': 'english',
+    });
+    final response = await fetcher.getJson(uri, limiter: limiter, forbiddenIsRateLimit: true);
     switch (response) {
       case Ok(:final value):
         final trailers = parseAppDetails(appId, value);
@@ -76,8 +78,9 @@ class SteamStoreTrailerProvider implements TrailerProvider {
     }
   }
 
-  static List<Trailer> _decode(List<dynamic> list) =>
-      [for (final t in list) Trailer.fromJson(Map<String, dynamic>.from(t as Map))];
+  static List<Trailer> _decode(List<dynamic> list) => [
+    for (final t in list) Trailer.fromJson(Map<String, dynamic>.from(t as Map)),
+  ];
 
   /// Extracts trailers from an appdetails response. Delisted or region-locked
   /// apps (`success: false`) and apps without movies give an empty list.
@@ -94,10 +97,13 @@ class SteamStoreTrailerProvider implements TrailerProvider {
       if (m is! Map) continue;
       final url = _bestUrl(m);
       if (url == null) continue;
+      String? file(String quality) => _pick(m['mp4'], quality) ?? _pick(m['webm'], quality);
       final trailer = Trailer(
         url: url,
         title: m['name'] as String?,
         thumbnail: _https(m['thumbnail']),
+        hdFile: file('max'),
+        sdFile: file('480'),
       );
       all.add(trailer);
       if (m['highlight'] == true) highlighted.add(trailer);
@@ -109,9 +115,11 @@ class SteamStoreTrailerProvider implements TrailerProvider {
 
   /// Picks the best stream: plain MP4 first (most reliable), then the
   /// adaptive HLS/DASH streams newer trailers use, then WebM.
+  static String? _pick(Object? formats, String quality) =>
+      formats is Map ? _https(formats[quality]) : null;
+
   static String? _bestUrl(Map movie) {
-    String? pick(Object? formats, String quality) =>
-        formats is Map ? _https(formats[quality]) : null;
+    const pick = _pick;
     return pick(movie['mp4'], 'max') ??
         pick(movie['mp4'], '480') ??
         _https(movie['hls_h264']) ??

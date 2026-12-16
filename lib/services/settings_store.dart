@@ -30,6 +30,13 @@ class Settings {
   final String accentColor;
   final String appearanceMode;
 
+  /// Offline mode: which trailers to keep on this PC ([OfflineMode] name:
+  /// off, favorites, all), in HD or smaller, up to [offlineLimitGb]
+  /// (0 = no limit).
+  final String offlineMode;
+  final bool offlineHd;
+  final int offlineLimitGb;
+
   /// Stop trailers (black screen, monitor may sleep) after this many
   /// minutes. 0 = no limit.
   final int playMinutes;
@@ -46,36 +53,45 @@ class Settings {
     this.favoritesOnly = false,
     this.accentColor = 'orange',
     this.appearanceMode = 'dark',
+    this.offlineMode = 'off',
+    this.offlineHd = true,
+    this.offlineLimitGb = 10,
   });
 
   /// Steam Web API details entered (only needed when Winhanced isn't used).
   bool get hasSteamAccount => steamApiKey.trim().isNotEmpty && steamId.trim().isNotEmpty;
 
-  Settings copyWith(
-          {String? steamApiKey,
-          String? steamId,
-          bool? soundOn,
-          double? volume,
-          int? screensaverMinutes,
-          int? playMinutes,
-          bool? discoveryMode,
-          Set<Store>? disabledStores,
-          bool? favoritesOnly,
-          String? accentColor,
-          String? appearanceMode}) =>
-      Settings(
-        steamApiKey: steamApiKey ?? this.steamApiKey,
-        steamId: steamId ?? this.steamId,
-        soundOn: soundOn ?? this.soundOn,
-        volume: volume ?? this.volume,
-        screensaverMinutes: screensaverMinutes ?? this.screensaverMinutes,
-        playMinutes: playMinutes ?? this.playMinutes,
-        discoveryMode: discoveryMode ?? this.discoveryMode,
-        disabledStores: disabledStores ?? this.disabledStores,
-        favoritesOnly: favoritesOnly ?? this.favoritesOnly,
-        accentColor: accentColor ?? this.accentColor,
-        appearanceMode: appearanceMode ?? this.appearanceMode,
-      );
+  Settings copyWith({
+    String? steamApiKey,
+    String? steamId,
+    bool? soundOn,
+    double? volume,
+    int? screensaverMinutes,
+    int? playMinutes,
+    bool? discoveryMode,
+    Set<Store>? disabledStores,
+    bool? favoritesOnly,
+    String? accentColor,
+    String? appearanceMode,
+    String? offlineMode,
+    bool? offlineHd,
+    int? offlineLimitGb,
+  }) => Settings(
+    steamApiKey: steamApiKey ?? this.steamApiKey,
+    steamId: steamId ?? this.steamId,
+    soundOn: soundOn ?? this.soundOn,
+    volume: volume ?? this.volume,
+    screensaverMinutes: screensaverMinutes ?? this.screensaverMinutes,
+    playMinutes: playMinutes ?? this.playMinutes,
+    discoveryMode: discoveryMode ?? this.discoveryMode,
+    disabledStores: disabledStores ?? this.disabledStores,
+    favoritesOnly: favoritesOnly ?? this.favoritesOnly,
+    accentColor: accentColor ?? this.accentColor,
+    appearanceMode: appearanceMode ?? this.appearanceMode,
+    offlineMode: offlineMode ?? this.offlineMode,
+    offlineHd: offlineHd ?? this.offlineHd,
+    offlineLimitGb: offlineLimitGb ?? this.offlineLimitGb,
+  );
 }
 
 /// Stores settings on this computer only (Windows: the app's AppData folder).
@@ -91,6 +107,9 @@ class SettingsStore {
   static const _favoritesOnly = 'library.favoritesOnly';
   static const _accentColor = 'appearance.accent';
   static const _appearanceMode = 'appearance.mode';
+  static const _offlineMode = 'offline.mode';
+  static const _offlineHd = 'offline.hd';
+  static const _offlineLimitGb = 'offline.limitGb';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -102,11 +121,15 @@ class SettingsStore {
       screensaverMinutes: p.getInt(_screensaverMinutes) ?? 5,
       playMinutes: p.getInt(_playMinutes) ?? 0,
       discoveryMode: p.getBool(_discoveryMode) ?? true,
-      disabledStores: p.getStringList(_disabledStores)?.map(Store.byName).nonNulls.toSet() ??
+      disabledStores:
+          p.getStringList(_disabledStores)?.map(Store.byName).nonNulls.toSet() ??
           Settings.defaultDisabledStores,
       favoritesOnly: p.getBool(_favoritesOnly) ?? false,
       accentColor: p.getString(_accentColor) ?? 'orange',
       appearanceMode: p.getString(_appearanceMode) ?? 'dark',
+      offlineMode: p.getString(_offlineMode) ?? 'off',
+      offlineHd: p.getBool(_offlineHd) ?? true,
+      offlineLimitGb: p.getInt(_offlineLimitGb) ?? 10,
     );
   }
 
@@ -123,5 +146,8 @@ class SettingsStore {
     await p.setBool(_favoritesOnly, s.favoritesOnly);
     await p.setString(_accentColor, s.accentColor);
     await p.setString(_appearanceMode, s.appearanceMode);
+    await p.setString(_offlineMode, s.offlineMode);
+    await p.setBool(_offlineHd, s.offlineHd);
+    await p.setInt(_offlineLimitGb, s.offlineLimitGb);
   }
 }

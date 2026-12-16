@@ -13,12 +13,13 @@ import 'package:trailersaver/services/catalog.dart';
 import 'package:trailersaver/services/launch_uris.dart';
 
 Game g(String id, [InstallState state = InstallState.unknown]) => Game(
-    sourceId: 'fake',
-    id: id,
-    title: id,
-    store: Store.steam,
-    launch: LaunchUris.steam(id),
-    installState: state);
+  sourceId: 'fake',
+  id: id,
+  title: id,
+  store: Store.steam,
+  launch: LaunchUris.steam(id),
+  installState: state,
+);
 
 class FakeSource implements LibrarySource {
   final Result<List<Game>> result;
@@ -52,13 +53,18 @@ class FakeProvider implements TrailerProvider {
 const t1 = Trailer(url: 'https://x/1.mp4');
 
 void main() {
-  test('cached games are published first; games without trailers are skipped',
-      () async {
-    final provider = FakeProvider({'a': [t1], 'b': []}, (game) => Ok(game.id == 'c' ? [t1] : []));
+  test('cached games are published first; games without trailers are skipped', () async {
+    final provider = FakeProvider({
+      'a': [t1],
+      'b': [],
+    }, (game) => Ok(game.id == 'c' ? [t1] : []));
     final catalog = Catalog(
-        sources: [FakeSource(Ok([g('a'), g('b'), g('c'), g('d')]))],
-        providers: [provider],
-        random: Random(0));
+      sources: [
+        FakeSource(Ok([g('a'), g('b'), g('c'), g('d')])),
+      ],
+      providers: [provider],
+      random: Random(0),
+    );
     final order = <String>[];
     catalog.added.listen((e) => order.add(e.game.id));
     await catalog.load();
@@ -70,11 +76,15 @@ void main() {
   });
 
   test('stops looking up after repeated network failures', () async {
-    final provider = FakeProvider({'a': [t1]},
-        (_) => const Err(Failure(FailureKind.network, 'offline')));
+    final provider = FakeProvider({
+      'a': [t1],
+    }, (_) => const Err(Failure(FailureKind.network, 'offline')));
     final catalog = Catalog(
-        sources: [FakeSource(Ok([for (var i = 0; i < 50; i++) g('$i'), g('a')]))],
-        providers: [provider]);
+      sources: [
+        FakeSource(Ok([for (var i = 0; i < 50; i++) g('$i'), g('a')])),
+      ],
+      providers: [provider],
+    );
     await catalog.load();
     expect(provider.fetched, hasLength(Catalog.offlineThreshold));
     expect(catalog.entries.map((e) => e.game.id), ['a']);
@@ -84,39 +94,49 @@ void main() {
 
   test('source failure with no games fails with its message', () async {
     final catalog = Catalog(
-        sources: [FakeSource(const Err(Failure(FailureKind.unauthorized, 'bad key')))],
-        providers: []);
+      sources: [FakeSource(const Err(Failure(FailureKind.unauthorized, 'bad key')))],
+      providers: [],
+    );
     await catalog.load();
     expect(catalog.status, CatalogStatus.failed);
     expect(catalog.message, contains('bad key'));
   });
 
   group('Discovery Mode', () {
-    final games = [
-      g('in', InstallState.installed),
-      g('out', InstallState.notInstalled),
-    ];
-    final allHaveTrailers = FakeProvider({'in': [t1], 'out': [t1]}, (_) => const Ok([]));
+    final games = [g('in', InstallState.installed), g('out', InstallState.notInstalled)];
+    final allHaveTrailers = FakeProvider({
+      'in': [t1],
+      'out': [t1],
+    }, (_) => const Ok([]));
 
     test('on: every game, uninstalled included', () async {
       final c = Catalog(
-          sources: [FakeSource(Ok(games))], providers: [allHaveTrailers], discoveryMode: true);
+        sources: [FakeSource(Ok(games))],
+        providers: [allHaveTrailers],
+        discoveryMode: true,
+      );
       await c.load();
       expect(c.entries.map((e) => e.game.id).toSet(), {'in', 'out'});
     });
 
     test('off: installed games only', () async {
       final c = Catalog(
-          sources: [FakeSource(Ok(games))], providers: [allHaveTrailers], discoveryMode: false);
+        sources: [FakeSource(Ok(games))],
+        providers: [allHaveTrailers],
+        discoveryMode: false,
+      );
       await c.load();
       expect(c.entries.map((e) => e.game.id), ['in']);
     });
 
     test('off but install state unknown: keeps everything and says why', () async {
       final c = Catalog(
-          sources: [FakeSource(Ok([g('in'), g('out')]))],
-          providers: [allHaveTrailers],
-          discoveryMode: false);
+        sources: [
+          FakeSource(Ok([g('in'), g('out')])),
+        ],
+        providers: [allHaveTrailers],
+        discoveryMode: false,
+      );
       await c.load();
       expect(c.entries, hasLength(2));
       expect(c.message, contains('installed'));
@@ -124,18 +144,28 @@ void main() {
   });
 
   test('systems switches and favorites-only filter games', () async {
-    Game s(String id, Store store) => Game(
-        sourceId: 'w', id: id, title: id, store: store, launch: const UriLaunch('x://'));
+    Game s(String id, Store store) =>
+        Game(sourceId: 'w', id: id, title: id, store: store, launch: const UriLaunch('x://'));
     final games = [s('1', Store.steam), s('2', Store.playstation), s('3', Store.epic)];
-    final provider = FakeProvider({'1': [t1], '2': [t1], '3': [t1]}, (_) => const Ok([]));
+    final provider = FakeProvider({
+      '1': [t1],
+      '2': [t1],
+      '3': [t1],
+    }, (_) => const Ok([]));
 
     final noPs = Catalog(
-        sources: [FakeSource(Ok(games))], providers: [provider], disabledStores: {Store.playstation});
+      sources: [FakeSource(Ok(games))],
+      providers: [provider],
+      disabledStores: {Store.playstation},
+    );
     await noPs.load();
     expect(noPs.entries.map((e) => e.game.id).toSet(), {'1', '3'});
 
     final favs = Catalog(
-        sources: [FakeSource(Ok(games))], providers: [provider], onlyKeys: {'epic:3'});
+      sources: [FakeSource(Ok(games))],
+      providers: [provider],
+      onlyKeys: {'epic:3'},
+    );
     await favs.load();
     expect(favs.entries.map((e) => e.game.id), ['3']);
 
@@ -143,5 +173,21 @@ void main() {
     await none.load();
     expect(none.status, CatalogStatus.failed);
     expect(none.message, contains('favorites'));
+  });
+
+  test('a trailer saved for offline makes a game playable without a lookup', () async {
+    const saved = Trailer(url: 'https://x/saved.m3u8');
+    final provider = FakeProvider({}, (_) => const Err(Failure(FailureKind.network, 'offline')));
+    final c = Catalog(
+      sources: [
+        FakeSource(Ok([g('kept'), g('other')])),
+      ],
+      providers: [provider],
+      savedTrailer: (game) => game.id == 'kept' ? saved : null,
+    );
+    await c.load();
+    expect(c.entries.map((e) => e.game.id), ['kept']);
+    expect(c.entries.single.trailers, [saved]);
+    expect(provider.fetched, ['other']);
   });
 }

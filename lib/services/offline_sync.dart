@@ -1,0 +1,234 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/models/game.dart';
+import 'catalog.dart';
+import 'favorites_store.dart';
+import 'offline_store.dart';
+import 'settings_store.dart';
+
+enum OfflineMode {
+  off('Off'),
+  favorites('Favorites'),
+  all('All games');
+
+  final String label;
+  const OfflineMode(this.label);
+
+  static OfflineMode byName(String? name) => values.where((m) => m.name == name).firstOrNull ?? off;
+}
+
+/// Saves trailers for offline in the background, one at a time.
+///
+/// Games come from catalogs it [watch]es: the player's (so trailers save
+/// while TrailerSaver plays) and the one "Download now" starts. Favorites
+/// go to the front of the line. When the storage limit is reached it stops
+/// saving new trailers; it never deletes saved ones to make room.
+class OfflineSync extends ChangeNotifier {
+  final OfflineStore store;
+  final FavoritesStore favorites;
+
+  OfflineSync(this.store, this.favorites) {
+    favorites.addListener(_onFavoritesChanged);
+  }
+
+  OfflineMode mode = OfflineMode.off;
+  bool hd = true;
+
+  /// Storage limit in bytes, null = no limit.
+  int? maxBytes;
+
+  final _queue = <PlayableEntry>[];
+  final _queued = <String>{};
+
+  /// Couldn't be saved this session (no saveable video, download failed).
+  final _skipped = <String>{};
+
+  /// Every game with trailers seen so far, so a newly starred favorite can
+  /// be saved right away.
+  final _seen = <String, PlayableEntry>{};
+  final _subs = <StreamSubscription<PlayableEntry>>[];
+
+  /// The catalog "Download now" started, while it is still in use.
+  Catalog? scanning;
+
+  /// Title being saved right now.
+  String? current;
+  int savedCount = 0;
+  int failedCount = 0;
+
+  /// The storage limit was reached.
+  bool full = false;
+  bool _running = false;
+  bool _stopped = false;
+  Completer<void>? _idle;
+
+  bool get busy =>
+      _running ||
+      (scanning != null &&
+          scanning!.status != CatalogStatus.done &&
+          scanning!.status != CatalogStatus.failed);
+
+  void configure(Settings s) {
+    final newMode = OfflineMode.byName(s.offlineMode);
+    final newMax = s.offlineLimitGb <= 0 ? null : s.offlineLimitGb * 1000 * 1000 * 1000;
+    if (newMax != maxBytes || newMode != mode) full = false;
+    mode = newMode;
+    hd = s.offlineHd;
+    maxBytes = newMax;
+    if (mode == OfflineMode.off) stop();
+    notifyListeners();
+  }
+
+  bool wants(Game game) => switch (mode) {
+    OfflineMode.off => false,
+    OfflineMode.favorites => favorites.contains(game.key),
+    OfflineMode.all => true,
+  };
+
+  /// Saves [entry]'s trailer later if offline mode wants it.
+  void offer(PlayableEntry entry) {
+    final key = entry.game.key;
+    _seen[key] = entry;
+    if (full ||
+        !wants(entry.game) ||
+        store.has(key) ||
+        _queued.contains(key) ||
+        _skipped.contains(key)) {
+      return;
+    }
+    _queued.add(key);
+    if (favorites.contains(key)) {
+      _queue.insert(0, entry);
+    } else {
+      _queue.add(entry);
+    }
+    _pump();
+  }
+
+  /// Offers every game [catalog] finds, now and as it finds more.
+  void watch(Catalog catalog) {
+    if (mode == OfflineMode.off) return;
+    catalog.entries.toList().forEach(offer);
+    // Catalogs close their stream when disposed; forget them then.
+    late final StreamSubscription<PlayableEntry> sub;
+    sub = catalog.added.listen(offer, onDone: () => _subs.remove(sub));
+    _subs.add(sub);
+  }
+
+  /// Looks through the library with [catalog] (built for the current
+  /// mode) and saves everything it finds.
+  void downloadNow(Catalog catalog) {
+    scanning?.dispose();
+    scanning = catalog..addListener(notifyListeners);
+    full = false;
+    _skipped.clear();
+    savedCount = 0;
+    failedCount = 0;
+    _stopped = false;
+    watch(catalog);
+    catalog.load();
+    notifyListeners();
+  }
+
+  void _onFavoritesChanged() {
+    if (mode != OfflineMode.favorites) return;
+    for (final key in favorites.keys) {
+      final entry = _seen[key];
+      if (entry != null) offer(entry);
+    }
+  }
+
+  Future<void> _pump() async {
+    if (_running) return;
+    _running = true;
+    _stopped = false;
+    _idle = Completer<void>();
+    notifyListeners();
+    try {
+      while (_queue.isNotEmpty && !_stopped && !full) {
+        final entry = _queue.removeAt(0);
+        _queued.remove(entry.game.key);
+        if (!wants(entry.game) || store.has(entry.game.key)) continue;
+        current = entry.game.title;
+        notifyListeners();
+        switch (await _saveOne(entry)) {
+          case SaveOutcome.saved:
+            savedCount++;
+          case SaveOutcome.full:
+            full = true;
+          case SaveOutcome.unsupported || SaveOutcome.failed:
+            _skipped.add(entry.game.key);
+            failedCount++;
+          case SaveOutcome.cancelled:
+            break;
+        }
+      }
+    } finally {
+      current = null;
+      _running = false;
+      _idle?.complete();
+      _idle = null;
+      notifyListeners();
+    }
+  }
+
+  /// Tries the game's trailers in order (main trailer first) until one
+  /// can be saved.
+  Future<SaveOutcome> _saveOne(PlayableEntry entry) async {
+    var outcome = SaveOutcome.unsupported;
+    for (final trailer in entry.trailers) {
+      outcome = await store.save(
+        entry.game,
+        trailer,
+        hd: hd,
+        maxTotalBytes: maxBytes,
+        cancelled: () => _stopped,
+      );
+      if (outcome != SaveOutcome.unsupported) return outcome;
+    }
+    return outcome;
+  }
+
+  /// Stops saving (the current download is abandoned).
+  void stop() {
+    _stopped = true;
+    _queue.clear();
+    _queued.clear();
+    scanning?.removeListener(notifyListeners);
+    scanning?.dispose();
+    scanning = null;
+    notifyListeners();
+  }
+
+  /// Favorites-only mode: drop saved trailers of games no longer starred.
+  Future<int> pruneUnwanted() async {
+    if (mode != OfflineMode.favorites) return 0;
+    final n = await store.removeWhere((t) => !favorites.contains(t.key));
+    if (n > 0) full = false;
+    return n;
+  }
+
+  /// Deletes everything saved, stopping any download first.
+  Future<void> wipe() async {
+    stop();
+    await _idle?.future;
+    await store.wipe();
+    full = false;
+    _skipped.clear();
+    savedCount = 0;
+    failedCount = 0;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    favorites.removeListener(_onFavoritesChanged);
+    for (final s in _subs) {
+      s.cancel();
+    }
+    stop();
+    super.dispose();
+  }
+}

@@ -43,14 +43,18 @@ class Catalog extends ChangeNotifier {
   /// When set, only games whose [Game.key] is in here play.
   final Set<String>? onlyKeys;
 
-  Catalog(
-      {required this.sources,
-      required this.providers,
-      this.discoveryMode = true,
-      this.disabledStores = const {},
-      this.onlyKeys,
-      Random? random})
-      : _random = random ?? Random();
+  /// A trailer saved on this PC for the game, if any (offline mode).
+  final Trailer? Function(Game game)? savedTrailer;
+
+  Catalog({
+    required this.sources,
+    required this.providers,
+    this.discoveryMode = true,
+    this.disabledStores = const {},
+    this.onlyKeys,
+    this.savedTrailer,
+    Random? random,
+  }) : _random = random ?? Random();
 
   CatalogStatus status = CatalogStatus.idle;
 
@@ -99,8 +103,10 @@ class Catalog extends ChangeNotifier {
     if (!discoveryMode && games.isNotEmpty) {
       final known = games.where((g) => g.installState != InstallState.unknown);
       if (known.isEmpty) {
-        problems.add('Couldn\'t tell which games are installed (Steam wasn\'t '
-            'found on this PC), so all games are shown.');
+        problems.add(
+          'Couldn\'t tell which games are installed (Steam wasn\'t '
+          'found on this PC), so all games are shown.',
+        );
       } else {
         games.removeWhere((g) => g.isNotInstalled);
         if (games.isEmpty) problems.add('None of your games are installed.');
@@ -130,7 +136,12 @@ class Catalog extends ChangeNotifier {
         continue;
       }
       final cached = provider.cached(game);
-      if (cached != null) {
+      final saved = (cached == null || cached.isEmpty) ? savedTrailer?.call(game) : null;
+      if (saved != null) {
+        // Kept for offline: playable even when the lookup has expired and
+        // there's no internet to redo it.
+        _found(game, [saved]);
+      } else if (cached != null) {
         _found(game, cached);
       } else {
         toFetch.add((game, provider));
@@ -154,10 +165,10 @@ class Catalog extends ChangeNotifier {
           _found(game, value);
         case Err(:final failure):
           checkedGames++;
-          if (failure.kind == FailureKind.network ||
-              failure.kind == FailureKind.rateLimited) {
+          if (failure.kind == FailureKind.network || failure.kind == FailureKind.rateLimited) {
             if (++networkFailuresInARow >= offlineThreshold) {
-              message = 'Can\'t reach the Steam store right now; playing the '
+              message =
+                  'Can\'t reach the Steam store right now; playing the '
                   'trailers found so far (${toFetch.length - looked} games not '
                   'checked yet).';
               break;

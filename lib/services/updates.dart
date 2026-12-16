@@ -1,0 +1,119 @@
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import '../core/log.dart';
+import '../core/net/http_fetcher.dart';
+import '../core/result.dart';
+
+/// A newer build on GitHub.
+class UpdateInfo {
+  final int build;
+  final String notes;
+  final Uri zipUrl;
+  final int? zipBytes;
+  const UpdateInfo({required this.build, required this.notes, required this.zipUrl, this.zipBytes});
+
+  /// Parses the `version.json` the GitHub build publishes next to the zip.
+  static UpdateInfo? parse(Object? json, Uri versionUrl) {
+    if (json is! Map) return null;
+    final build = (json['build'] as num?)?.toInt();
+    final zip = json['zip'];
+    if (build == null || zip is! String || zip.isEmpty) return null;
+    return UpdateInfo(
+      build: build,
+      notes: '${json['notes'] ?? ''}'.trim(),
+      zipUrl: versionUrl.resolve(zip),
+      zipBytes: (json['zipBytes'] as num?)?.toInt(),
+    );
+  }
+}
+
+enum UpdateState { idle, checking, upToDate, available, downloading, installing, error }
+
+/// Downloads [info]'s zip and hands it to the platform installer, which
+/// restarts the app. Reports download progress 0–1.
+typedef UpdateInstaller = Future<Result<void>> Function(
+  http.Client client,
+  UpdateInfo info,
+  void Function(double progress) onProgress,
+);
+
+/// "Check for updates" in settings.
+class Updates extends ChangeNotifier {
+  static final versionUrl = Uri.parse(
+    'https://github.com/jndafney-hash/trailersaver/releases/download/latest/version.json',
+  );
+
+  final HttpFetcher fetcher;
+  final int currentBuild;
+
+  /// Null where self-update isn't possible (not Windows).
+  final UpdateInstaller? installer;
+
+  Updates({required this.fetcher, required this.currentBuild, this.installer});
+
+  UpdateState state = UpdateState.idle;
+  UpdateInfo? available;
+  double progress = 0;
+  String? error;
+
+  bool get supported => installer != null;
+
+  Future<void> check() async {
+    if (state == UpdateState.checking ||
+        state == UpdateState.downloading ||
+        state == UpdateState.installing) {
+      return;
+    }
+    _set(UpdateState.checking);
+    final result = await fetcher.getJson(versionUrl);
+    switch (result) {
+      case Ok(:final value):
+        final info = UpdateInfo.parse(value, versionUrl);
+        if (info == null) {
+          error = 'The update information looked wrong. Try again later.';
+          _set(UpdateState.error);
+        } else if (info.build > currentBuild) {
+          available = info;
+          _set(UpdateState.available);
+        } else {
+          available = null;
+          _set(UpdateState.upToDate);
+        }
+      case Err(:final failure):
+        log('Update check failed: $failure');
+        error = switch (failure.kind) {
+          FailureKind.network => 'Couldn\'t reach GitHub. Check your internet connection.',
+          FailureKind.badResponse || FailureKind.notFound =>
+            'No updates found on GitHub. (The TrailerSaver repository must be public.)',
+          _ => 'Couldn\'t check for updates (${failure.message}).',
+        };
+        _set(UpdateState.error);
+    }
+  }
+
+  /// Downloads and installs [available]; on success the app restarts.
+  Future<void> install() async {
+    final info = available;
+    final run = installer;
+    if (info == null || run == null || state == UpdateState.downloading) return;
+    progress = 0;
+    _set(UpdateState.downloading);
+    final result = await run(fetcher.client, info, (p) {
+      progress = p;
+      notifyListeners();
+    });
+    switch (result) {
+      case Ok():
+        _set(UpdateState.installing);
+      case Err(:final failure):
+        error = failure.message;
+        _set(UpdateState.error);
+    }
+  }
+
+  void _set(UpdateState s) {
+    state = s;
+    notifyListeners();
+  }
+}

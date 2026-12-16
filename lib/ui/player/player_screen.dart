@@ -15,6 +15,7 @@ import '../../platform/controller.dart';
 import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
 import '../../services/launcher.dart';
+import '../../services/offline_store.dart';
 import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
 import '../../services/shuffle_queue.dart';
@@ -29,6 +30,14 @@ class PlayerScreen extends StatefulWidget {
   final Launcher launcher;
   final FavoritesStore favorites;
 
+  /// Trailers saved on this PC: played instead of streaming when there.
+  final OfflineStore offline;
+
+  /// Whether the internet was reachable at start. Offline, only saved
+  /// trailers play.
+  final bool startOnline;
+  final Future<bool> Function() checkOnline;
+
   /// Called when the user wants out (key press / mouse move).
   final VoidCallback onExit;
 
@@ -41,6 +50,9 @@ class PlayerScreen extends StatefulWidget {
     required this.settings,
     required this.launcher,
     required this.favorites,
+    required this.offline,
+    required this.startOnline,
+    required this.checkOnline,
     required this.onExit,
     required this.onLaunched,
   });
@@ -76,6 +88,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   PlayableEntry? _current;
   Trailer? _currentTrailer;
+
+  /// What is actually playing: a saved file's path or a stream URL.
+  String? _currentSource;
+  late bool _online = widget.startOnline;
+  Timer? _onlineTimer;
   DateTime _lastCommandAt = DateTime(0);
   PlayerCommand? _lastCommand;
   int _generation = 0;
@@ -107,7 +124,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
     _subs.add(
       _player.stream.error.listen((error) {
-        log('Playback error for ${_currentTrailer?.url}: $error');
+        log('Playback error for $_currentSource: $error');
+        if (_online && _currentSource == _currentTrailer?.url) _recheckOnline();
         _skipCurrent();
       }),
     );
@@ -130,8 +148,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (limit > 0) {
       _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
     }
+    if (!_online) _watchForInternet();
     if (!_queue.isEmpty) _playNext();
   }
+
+  /// A stream failed: maybe the internet went away.
+  Future<void> _recheckOnline() async {
+    if (await widget.checkOnline() || !mounted || !_online) return;
+    log('Internet gone; playing saved trailers only');
+    setState(() => _online = false);
+    _watchForInternet();
+  }
+
+  /// While offline, check now and then whether the internet is back.
+  void _watchForInternet() {
+    _onlineTimer?.cancel();
+    _onlineTimer = Timer.periodic(const Duration(minutes: 2), (_) async {
+      if (await widget.checkOnline() && mounted) {
+        _onlineTimer?.cancel();
+        setState(() => _online = true);
+        if (_current == null) _playNext();
+      }
+    });
+  }
+
+  bool _isSaved(PlayableEntry e) {
+    final path = widget.offline.pathFor(e.game.key);
+    return path != null && !_badUrls.contains(path);
+  }
+
+  /// Offline, only games with a saved trailer can play.
+  bool _canPlay(PlayableEntry e) => _online || _isSaved(e);
 
   void _onCatalogChanged() {
     if (mounted && _current == null) setState(() {});
@@ -156,7 +203,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_leaving || !mounted || _timedOut) return;
     while (_historyIndex < _history.length - 1) {
       final (entry, trailer) = _history[++_historyIndex];
-      if (!_badUrls.contains(trailer.url)) return _show(entry, trailer);
+      if (!_canPlay(entry)) continue;
+      if (_isSaved(entry) || !_badUrls.contains(trailer.url)) return _show(entry, trailer);
     }
     final pick = _pickNew();
     if (pick == null) {
@@ -179,7 +227,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _playPrevious() {
     if (_leaving || !mounted || _timedOut || _history.isEmpty) return;
     var i = _historyIndex - 1;
-    while (i >= 0 && _badUrls.contains(_history[i].$2.url)) {
+    bool playable((PlayableEntry, Trailer) h) =>
+        _canPlay(h.$1) && (_isSaved(h.$1) || !_badUrls.contains(h.$2.url));
+    while (i >= 0 && !playable(_history[i])) {
       i--;
     }
     if (i < 0) i = _historyIndex; // nothing earlier: restart this one
@@ -194,9 +244,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     for (var tries = 0; tries <= _queue.length; tries++) {
       final entry = _queue.next();
       if (entry == null) return null;
-      final usable = entry.trailers
-          .where((t) => !_badUrls.contains(t.url))
-          .toList();
+      if (!_canPlay(entry)) continue; // offline and not saved: maybe later
+      if (_isSaved(entry)) return (entry, entry.trailers.first);
+      final usable = entry.trailers.where((t) => !_badUrls.contains(t.url)).toList();
       if (usable.isNotEmpty) return (entry, (usable..shuffle()).first);
       // Every trailer of this game failed this session: drop the game.
       _queue.remove(entry);
@@ -222,12 +272,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _skipCurrent();
       }
     });
-    _player.open(Media(trailer.url));
+    final source = _isSaved(entry) ? widget.offline.pathFor(entry.game.key)! : trailer.url;
+    _currentSource = source;
+    _player.open(Media(source));
   }
 
   void _skipCurrent() {
-    final t = _currentTrailer;
-    if (t != null) _badUrls.add(t.url);
+    final source = _currentSource;
+    if (source != null) _badUrls.add(source);
     _playNext();
   }
 
@@ -269,9 +321,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final added = await widget.favorites.toggle(game);
     if (!mounted) return;
     _toastTimer?.cancel();
-    setState(
-      () => _toast = added ? '★  Added to favorites' : 'Removed from favorites',
-    );
+    setState(() => _toast = added ? '★  Added to favorites' : 'Removed from favorites');
     _toastTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _toast = null);
     });
@@ -335,6 +385,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _overlayTimer?.cancel();
     _playLimitTimer?.cancel();
     _toastTimer?.cancel();
+    _onlineTimer?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -363,15 +414,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 if (_timedOut)
                   const SizedBox.expand()
                 else if (_current != null)
-                  Video(
-                    controller: _video,
-                    controls: NoVideoControls,
-                    fill: Colors.black,
-                  )
+                  Video(controller: _video, controls: NoVideoControls, fill: Colors.black)
                 else
-                  _Waiting(catalog: widget.catalog),
-                if (_current != null)
-                  _TitleOverlay(game: _current!.game, visible: _overlayVisible),
+                  _Waiting(
+                    catalog: widget.catalog,
+                    offlineText: _online
+                        ? null
+                        : widget.offline.count == 0
+                        ? 'No internet connection, and no trailers are saved on this '
+                              'PC yet.\nTurn on Offline mode in settings to keep '
+                              'trailers for times like this.'
+                        : 'No internet connection, and none of the saved trailers '
+                              'match your current settings.',
+                  ),
+                if (!_online && _current != null) const _OfflineBadge(),
+                if (_current != null) _TitleOverlay(game: _current!.game, visible: _overlayVisible),
                 if (_current != null)
                   _CornerTags(
                     game: _current!.game,
@@ -398,12 +455,7 @@ class _CornerTags extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tags = <Widget>[
-      if (favorite)
-        const _Tag(
-          icon: Icons.star_rounded,
-          text: 'Favorite',
-          color: Colors.amber,
-        ),
+      if (favorite) const _Tag(icon: Icons.star_rounded, text: 'Favorite', color: Colors.amber),
       if (game.store == Store.playstation)
         const _Tag(
           icon: Icons.sports_esports,
@@ -411,11 +463,7 @@ class _CornerTags extends StatelessWidget {
           color: Colors.lightBlueAccent,
         )
       else if (game.isNotInstalled)
-        const _Tag(
-          icon: Icons.download_rounded,
-          text: 'Not installed',
-          color: Colors.amber,
-        ),
+        const _Tag(icon: Icons.download_rounded, text: 'Not installed', color: Colors.amber),
     ];
     if (tags.isEmpty) return const SizedBox.shrink();
     return Positioned(
@@ -425,8 +473,7 @@ class _CornerTags extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            for (final t in tags)
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: t),
+            for (final t in tags) Padding(padding: const EdgeInsets.only(bottom: 8), child: t),
           ],
         ),
       ),
@@ -489,10 +536,7 @@ class _Toast extends StatelessWidget {
               color: Colors.black.withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: Text(
-              text,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-            ),
+            child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 16)),
           ),
         ),
       ),
@@ -546,10 +590,7 @@ class _TitleOverlay extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: 0.25),
                     border: Border.all(color: accent),
@@ -557,11 +598,7 @@ class _TitleOverlay extends StatelessWidget {
                   ),
                   child: Text(
                     game.systemLabel,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      letterSpacing: 0.5,
-                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 14, letterSpacing: 0.5),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -571,6 +608,31 @@ class _TitleOverlay extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small corner note while playing saved trailers without internet.
+class _OfflineBadge extends StatelessWidget {
+  const _OfflineBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Positioned(
+      top: 32,
+      left: 32,
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: 0.6,
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off, color: Colors.white, size: 18),
+              SizedBox(width: 6),
+              Text('Offline · saved trailers', style: TextStyle(color: Colors.white, fontSize: 14)),
+            ],
           ),
         ),
       ),
@@ -592,10 +654,7 @@ class _Notice extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(14),
           color: Colors.red.shade900.withValues(alpha: 0.85),
-          child: Text(
-            text,
-            style: const TextStyle(color: Colors.white, fontSize: 16),
-          ),
+          child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 16)),
         ),
       ),
     );
@@ -605,7 +664,10 @@ class _Notice extends StatelessWidget {
 /// Shown until the first trailer is ready (or if none can be found).
 class _Waiting extends StatelessWidget {
   final Catalog catalog;
-  const _Waiting({required this.catalog});
+
+  /// Shown instead once the catalog is done, when offline.
+  final String? offlineText;
+  const _Waiting({required this.catalog, this.offlineText});
 
   @override
   Widget build(BuildContext context) {
@@ -613,19 +675,14 @@ class _Waiting extends StatelessWidget {
       listenable: catalog,
       builder: (context, _) {
         final (text, busy) = switch (catalog.status) {
-          CatalogStatus.idle ||
-          CatalogStatus.loadingLibrary => ('Loading your library…', true),
+          CatalogStatus.idle || CatalogStatus.loadingLibrary => ('Loading your library…', true),
           CatalogStatus.findingTrailers => (
             'Finding trailers… ${catalog.checkedGames} of ${catalog.totalGames} games checked',
             true,
           ),
-          CatalogStatus.failed => (
-            catalog.message ?? 'Something went wrong.',
-            false,
-          ),
+          CatalogStatus.failed => (catalog.message ?? 'Something went wrong.', false),
           CatalogStatus.done => (
-            catalog.message ??
-                'None of your games have a trailer we could play.',
+            offlineText ?? catalog.message ?? 'None of your games have a trailer we could play.',
             false,
           ),
         };
@@ -635,8 +692,7 @@ class _Waiting extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (busy)
-                  const CircularProgressIndicator(color: Colors.white54),
+                if (busy) const CircularProgressIndicator(color: Colors.white54),
                 const SizedBox(height: 24),
                 Text(
                   text,

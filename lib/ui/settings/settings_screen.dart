@@ -1,10 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
 import '../../platform/windows_screensaver.dart';
+import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
+import '../../services/offline_store.dart';
+import '../../services/offline_sync.dart';
 import '../../services/settings_store.dart';
+import '../../services/updates.dart';
 import '../app_theme.dart';
 
 /// First-run and settings screen.
@@ -29,6 +34,15 @@ class SettingsScreen extends StatefulWidget {
   /// can repaint immediately.
   final Future<void> Function(Settings) onAppearanceChanged;
 
+  /// Offline mode: the background saver (and its store), applying changed
+  /// settings right away, and "Download now".
+  final OfflineSync offlineSync;
+  final Future<void> Function(Settings) onOfflineChanged;
+  final Future<void> Function(Settings) onDownloadNow;
+
+  final Updates updates;
+  final Future<void> Function() onInstallUpdate;
+
   const SettingsScreen({
     super.key,
     required this.initial,
@@ -39,6 +53,11 @@ class SettingsScreen extends StatefulWidget {
     required this.storeCounts,
     required this.favorites,
     required this.onAppearanceChanged,
+    required this.offlineSync,
+    required this.onOfflineChanged,
+    required this.onDownloadNow,
+    required this.updates,
+    required this.onInstallUpdate,
     this.error,
   });
 
@@ -58,22 +77,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late Set<Store> _disabledStores = {...widget.initial.disabledStores};
   late AccentColor _accent = AccentColor.byName(widget.initial.accentColor);
   late AppearanceMode _mode = AppearanceMode.byName(widget.initial.appearanceMode);
+  late OfflineMode _offlineMode = OfflineMode.byName(widget.initial.offlineMode);
+  late bool _offlineHd = widget.initial.offlineHd;
+  late int _offlineLimitGb = widget.initial.offlineLimitGb;
   bool _hideKey = true;
   late final Future<Map<Store, int>> _counts = widget.storeCounts();
 
   Settings get _current => widget.initial.copyWith(
-        steamApiKey: _apiKey.text.trim(),
-        steamId: _steamId.text.trim(),
-        soundOn: _soundOn,
-        volume: _volume,
-        screensaverMinutes: _screensaverMinutes,
-        playMinutes: _playMinutes,
-        discoveryMode: _discoveryMode,
-        favoritesOnly: _favoritesOnly,
-        disabledStores: _disabledStores,
-        accentColor: _accent.name,
-        appearanceMode: _mode.name,
-      );
+    steamApiKey: _apiKey.text.trim(),
+    steamId: _steamId.text.trim(),
+    soundOn: _soundOn,
+    volume: _volume,
+    screensaverMinutes: _screensaverMinutes,
+    playMinutes: _playMinutes,
+    discoveryMode: _discoveryMode,
+    favoritesOnly: _favoritesOnly,
+    disabledStores: _disabledStores,
+    accentColor: _accent.name,
+    appearanceMode: _mode.name,
+    offlineMode: _offlineMode.name,
+    offlineHd: _offlineHd,
+    offlineLimitGb: _offlineLimitGb,
+  );
+
+  void _setOffline({OfflineMode? mode, bool? hd, int? limitGb}) {
+    setState(() {
+      _offlineMode = mode ?? _offlineMode;
+      _offlineHd = hd ?? _offlineHd;
+      _offlineLimitGb = limitGb ?? _offlineLimitGb;
+    });
+    widget.onOfflineChanged(_current);
+  }
+
+  Future<void> _confirmWipe() async {
+    final store = widget.offlineSync.store;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete saved trailers?'),
+        content: Text(
+          'This removes all ${store.count} saved trailers '
+          '(${formatBytes(store.totalBytes)}) from this PC. Your settings and favorites '
+          'stay. Trailers will still stream when you\'re online.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.offlineSync.wipe();
+    if (mounted) _toast('Saved trailers deleted.');
+  }
 
   void _setAppearance({AccentColor? accent, AppearanceMode? mode}) {
     setState(() {
@@ -105,8 +161,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final result = await WindowsScreensaver.install(idleMinutes: _screensaverMinutes);
     if (!mounted) return;
     _toast(switch (result) {
-      Ok() => 'TrailerSaver is now your screensaver. It starts after '
-          '$_screensaverMinutes minute${_screensaverMinutes == 1 ? '' : 's'} idle.',
+      Ok() =>
+        'TrailerSaver is now your screensaver. It starts after '
+            '$_screensaverMinutes minute${_screensaverMinutes == 1 ? '' : 's'} idle.',
       Err(:final failure) => failure.message,
     });
   }
@@ -128,9 +185,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     Widget heading(String text) => Padding(
-          padding: const EdgeInsets.only(top: 32, bottom: 8),
-          child: Text(text, style: theme.textTheme.titleLarge),
-        );
+      padding: const EdgeInsets.only(top: 32, bottom: 8),
+      child: Text(text, style: theme.textTheme.titleLarge),
+    );
 
     return Scaffold(
       body: Center(
@@ -144,21 +201,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text('TrailerSaver', style: theme.textTheme.displaySmall),
                 const SizedBox(height: 8),
                 Text(
-                    'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
-                    'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
-                    'any other key or button stops.',
-                    style: theme.textTheme.bodyMedium),
+                  'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
+                  'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
+                  'any other key or button stops.',
+                  style: theme.textTheme.bodyMedium,
+                ),
                 if (widget.error != null) ...[
                   const SizedBox(height: 16),
                   Card(
                     color: theme.colorScheme.errorContainer,
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: Text(widget.error!,
-                          style: TextStyle(color: theme.colorScheme.onErrorContainer)),
+                      child: Text(
+                        widget.error!,
+                        style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                      ),
                     ),
                   ),
                 ],
+                _UpdateBanner(updates: widget.updates, onInstall: widget.onInstallUpdate),
                 const SizedBox(height: 24),
                 FilledButton.icon(
                   icon: const Icon(Icons.play_arrow),
@@ -173,30 +234,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 heading('Library'),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(widget.winhancedFound ? Icons.check_circle : Icons.info_outline,
-                      color: widget.winhancedFound ? Colors.green : null),
-                  title: Text(widget.winhancedFound
-                      ? 'Using your Winhanced library'
-                      : 'Winhanced not found on this PC'),
-                  subtitle: Text(widget.winhancedFound
-                      ? 'Every store Winhanced knows about. Read-only: TrailerSaver never changes it.'
-                      : 'Enter a Steam account below to use your Steam library instead.'),
+                  leading: Icon(
+                    widget.winhancedFound ? Icons.check_circle : Icons.info_outline,
+                    color: widget.winhancedFound ? Colors.green : null,
+                  ),
+                  title: Text(
+                    widget.winhancedFound
+                        ? 'Using your Winhanced library'
+                        : 'Winhanced not found on this PC',
+                  ),
+                  subtitle: Text(
+                    widget.winhancedFound
+                        ? 'Every store Winhanced knows about. Read-only: TrailerSaver never changes it.'
+                        : 'Enter a Steam account below to use your Steam library instead.',
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Discovery Mode'),
-                  subtitle: Text(_discoveryMode
-                      ? 'On: every game you own. Games that aren\'t installed are tagged; '
-                          'Enter / Ⓐ installs them (Steam) or opens Winhanced.'
-                      : 'Off: only installed games, so Enter / Ⓐ always starts playing.'),
+                  subtitle: Text(
+                    _discoveryMode
+                        ? 'On: every game you own. Games that aren\'t installed are tagged; '
+                              'Enter / Ⓐ installs them (Steam) or opens Winhanced.'
+                        : 'Off: only installed games, so Enter / Ⓐ always starts playing.',
+                  ),
                   value: _discoveryMode,
                   onChanged: (v) => setState(() => _discoveryMode = v),
                 ),
 
                 // ── Systems ──────────────────────────────────────────────
                 heading('Systems'),
-                Text('Choose which stores and systems play trailers.',
-                    style: theme.textTheme.bodyMedium),
+                Text(
+                  'Choose which stores and systems play trailers.',
+                  style: theme.textTheme.bodyMedium,
+                ),
                 FutureBuilder<Map<Store, int>>(
                   future: _counts,
                   builder: (context, snap) {
@@ -210,16 +281,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           SwitchListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            title: Text(counts[store] == null
-                                ? store.label
-                                : '${store.label}  (${counts[store]})'),
+                            title: Text(
+                              counts[store] == null
+                                  ? store.label
+                                  : '${store.label}  (${counts[store]})',
+                            ),
                             subtitle: store == Store.playstation
-                                ? const Text('Plays on your PS5: Enter / Ⓐ opens Winhanced '
-                                    'to start Remote Play')
+                                ? const Text(
+                                    'Plays on your PS5: Enter / Ⓐ opens Winhanced '
+                                    'to start Remote Play',
+                                  )
                                 : store == Store.emulated
-                                    ? const Text('Trailers need downloaded videos (ES-DE), '
-                                        'coming later')
-                                    : null,
+                                ? const Text(
+                                    'Trailers need downloaded videos (ES-DE), '
+                                    'coming later',
+                                  )
+                                : null,
                             value: !_disabledStores.contains(store),
                             onChanged: (on) => setState(() {
                               _disabledStores = {..._disabledStores};
@@ -271,13 +348,78 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
 
+                // ── Offline mode ─────────────────────────────────────────
+                heading('Offline mode'),
+                Text(
+                  'Keep trailers on this PC so they play without internet. '
+                  'They save in the background while TrailerSaver plays, or '
+                  'press "Download now".',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                SegmentedButton<OfflineMode>(
+                  segments: [
+                    for (final m in OfflineMode.values)
+                      ButtonSegment(value: m, label: Text(m.label)),
+                  ],
+                  selected: {_offlineMode},
+                  onSelectionChanged: (s) => _setOffline(mode: s.first),
+                ),
+                if (_offlineMode != OfflineMode.off) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Quality')),
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: true, label: Text('HD')),
+                          ButtonSegment(value: false, label: Text('Smaller')),
+                        ],
+                        selected: {_offlineHd},
+                        onSelectionChanged: (s) => _setOffline(hd: s.first),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    _offlineHd
+                        ? 'Best picture. Roughly 50–150 MB per trailer.'
+                        : 'About 480p. Roughly 10–30 MB per trailer, so many more fit.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Storage limit')),
+                      DropdownButton<int>(
+                        value: _offlineLimitGb,
+                        items: [
+                          for (final gb in const [1, 2, 5, 10, 20, 50, 100])
+                            DropdownMenuItem(value: gb, child: Text('$gb GB')),
+                          const DropdownMenuItem(value: 0, child: Text('No limit')),
+                        ],
+                        onChanged: (v) => _setOffline(limitGb: v ?? 10),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
+                _OfflineStatus(
+                  sync: widget.offlineSync,
+                  limitGb: _offlineMode == OfflineMode.off ? null : _offlineLimitGb,
+                  onDownloadNow: _offlineMode == OfflineMode.off
+                      ? null
+                      : () => widget.onDownloadNow(_current),
+                  onWipe: _confirmWipe,
+                ),
+
                 // ── Steam account (optional) ─────────────────────────────
                 heading(widget.winhancedFound ? 'Steam account (optional)' : 'Steam account'),
                 Text(
-                    widget.winhancedFound
-                        ? 'Only used if the Winhanced library can\'t be read.'
-                        : 'Needed to load your Steam games.',
-                    style: theme.textTheme.bodyMedium),
+                  widget.winhancedFound
+                      ? 'Only used if the Winhanced library can\'t be read.'
+                      : 'Needed to load your Steam games.',
+                  style: theme.textTheme.bodyMedium,
+                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _apiKey,
@@ -298,7 +440,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   controller: _steamId,
                   decoration: const InputDecoration(
                     labelText: 'Steam ID or profile URL',
-                    helperText: 'e.g. 76561198000000000 or steamcommunity.com/id/yourname. '
+                    helperText:
+                        'e.g. 76561198000000000 or steamcommunity.com/id/yourname. '
                         'Your profile\'s "Game details" must be Public.',
                     helperMaxLines: 2,
                     border: OutlineInputBorder(),
@@ -350,8 +493,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text('Also used for the game name card on trailers.',
-                    style: theme.textTheme.bodySmall),
+                Text(
+                  'Also used for the game name card on trailers.',
+                  style: theme.textTheme.bodySmall,
+                ),
 
                 // ── Sound ────────────────────────────────────────────────
                 heading('Sound'),
@@ -383,8 +528,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Row(
                   children: [
                     const Expanded(
-                      child: Text('Stop trailers after this long. The screen then goes '
-                          'black so your monitor can switch off as usual.'),
+                      child: Text(
+                        'Stop trailers after this long. The screen then goes '
+                        'black so your monitor can switch off as usual.',
+                      ),
                     ),
                     const SizedBox(width: 12),
                     DropdownButton<int>(
@@ -402,9 +549,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // ── Windows screensaver ──────────────────────────────────
                 if (WindowsScreensaver.isSupported) ...[
                   heading('Windows screensaver'),
-                  Text('Start TrailerSaver automatically when the PC is idle. '
-                      'Keep this folder where it is: Windows runs the app from here.',
-                      style: theme.textTheme.bodyMedium),
+                  Text(
+                    'Start TrailerSaver automatically when the PC is idle. '
+                    'Keep this folder where it is: Windows runs the app from here.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -452,11 +601,239 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                   child: const Text('Refresh trailers (clear cache)'),
                 ),
+
+                // ── Updates ──────────────────────────────────────────────
+                heading('Updates'),
+                _UpdatesSection(updates: widget.updates, onInstall: widget.onInstallUpdate),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "Saved: 12 trailers · 845 MB of 10 GB", what's happening now, and the
+/// Download now / Stop / Delete buttons.
+class _OfflineStatus extends StatelessWidget {
+  final OfflineSync sync;
+
+  /// Storage limit shown in the meter; null when offline mode is off.
+  final int? limitGb;
+  final VoidCallback? onDownloadNow;
+  final VoidCallback onWipe;
+
+  const _OfflineStatus({
+    required this.sync,
+    required this.limitGb,
+    required this.onDownloadNow,
+    required this.onWipe,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([sync, sync.store]),
+      builder: (context, _) {
+        final store = sync.store;
+        final used = store.totalBytes;
+        final limit = limitGb;
+        final limitBytes = limit == null || limit == 0 ? null : limit * 1000 * 1000 * 1000;
+        final scanning = sync.scanning;
+        final activity = [
+          if (sync.current != null) 'Saving ${sync.current}…',
+          if (sync.current == null &&
+              scanning != null &&
+              (scanning.status == CatalogStatus.findingTrailers ||
+                  scanning.status == CatalogStatus.loadingLibrary))
+            'Looking for trailers… ${scanning.checkedGames} of ${scanning.totalGames} games',
+          if (sync.full)
+            'Storage limit reached: new trailers aren\'t being saved. '
+                'Raise the limit or delete some.',
+          if (sync.savedCount > 0 || sync.failedCount > 0)
+            'This session: ${sync.savedCount} saved'
+                '${sync.failedCount > 0 ? ', ${sync.failedCount} couldn\'t be saved' : ''}.',
+        ];
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.sd_storage_outlined),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        store.count == 0
+                            ? 'No trailers saved on this PC'
+                            : 'Saved: ${store.count} trailer${store.count == 1 ? '' : 's'} · '
+                                  '${formatBytes(used)}'
+                                  '${limitBytes == null ? '' : ' of $limit GB'}',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                if (limitBytes != null) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: (used / limitBytes).clamp(0, 1)),
+                ],
+                for (final line in activity) ...[
+                  const SizedBox(height: 6),
+                  Text(line, style: theme.textTheme.bodySmall),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    if (sync.busy)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.stop),
+                        label: const Text('Stop'),
+                        onPressed: sync.stop,
+                      )
+                    else
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.download),
+                        label: const Text('Download now'),
+                        onPressed: onDownloadNow,
+                      ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Delete saved trailers'),
+                      onPressed: store.count == 0 && !sync.busy ? null : onWipe,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Shown at the top of settings when a newer build is out.
+class _UpdateBanner extends StatelessWidget {
+  final Updates updates;
+  final Future<void> Function() onInstall;
+  const _UpdateBanner({required this.updates, required this.onInstall});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: updates,
+      builder: (context, _) {
+        final info = updates.available;
+        if (info == null || updates.state != UpdateState.available || !updates.supported) {
+          return const SizedBox.shrink();
+        }
+        final theme = Theme.of(context);
+        return Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Card(
+            color: theme.colorScheme.primaryContainer,
+            child: ListTile(
+              leading: Icon(Icons.system_update, color: theme.colorScheme.onPrimaryContainer),
+              title: Text(
+                'Update available (build ${info.build})',
+                style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
+              ),
+              subtitle: info.notes.isEmpty
+                  ? null
+                  : Text(
+                      info.notes,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
+                    ),
+              trailing: FilledButton(onPressed: onInstall, child: const Text('Update now')),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _UpdatesSection extends StatelessWidget {
+  final Updates updates;
+  final Future<void> Function() onInstall;
+  const _UpdatesSection({required this.updates, required this.onInstall});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: updates,
+      builder: (context, _) {
+        final info = updates.available;
+        final status = switch (updates.state) {
+          UpdateState.idle => null,
+          UpdateState.checking => 'Checking…',
+          UpdateState.upToDate => 'You have the newest version.',
+          UpdateState.available =>
+            'Build ${info?.build} is available.'
+                '${info != null && info.notes.isNotEmpty ? '\nWhat\'s new: ${info.notes}' : ''}',
+          UpdateState.downloading => 'Downloading update… ${(updates.progress * 100).round()}%',
+          UpdateState.installing => 'Installing. TrailerSaver will restart in a moment.',
+          UpdateState.error => updates.error,
+        };
+        final busy =
+            updates.state == UpdateState.checking ||
+            updates.state == UpdateState.downloading ||
+            updates.state == UpdateState.installing;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Installed: ${AppVersion.label}', style: theme.textTheme.bodyMedium),
+            if (status != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                status,
+                style: updates.state == UpdateState.error
+                    ? TextStyle(color: theme.colorScheme.error)
+                    : theme.textTheme.bodyMedium,
+              ),
+            ],
+            if (updates.state == UpdateState.downloading) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: updates.progress == 0 ? null : updates.progress),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Check for updates'),
+                  onPressed: busy ? null : updates.check,
+                ),
+                if (info != null &&
+                    updates.supported &&
+                    (updates.state == UpdateState.available || updates.state == UpdateState.error))
+                  FilledButton.icon(
+                    icon: const Icon(Icons.system_update),
+                    label: Text(updates.state == UpdateState.error ? 'Try again' : 'Update now'),
+                    onPressed: onInstall,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Your settings, favorites and saved trailers are kept when updating.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        );
+      },
     );
   }
 }
