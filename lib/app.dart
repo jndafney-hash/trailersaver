@@ -167,6 +167,10 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                   error: _error,
                   onStart: _start,
                   onClearCache: _s.clearCaches,
+                  onSave: (s) async {
+                    await _s.settingsStore.save(s);
+                    _settings = s;
+                  },
                 ),
     );
   }

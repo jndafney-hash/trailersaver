@@ -1,0 +1,60 @@
+import 'package:flutter/services.dart';
+import 'package:gamepads/gamepads.dart';
+
+/// What the user asked the player to do, whatever device it came from.
+enum PlayerCommand { launch, next, previous, exit }
+
+/// Keyboard and controller bindings for the player, in one place.
+///
+/// | Input                                   | Command  |
+/// |-----------------------------------------|----------|
+/// | Enter, controller A                     | launch   |
+/// | Right arrow, D-pad right, right bumper  | next     |
+/// | Left arrow, D-pad left, left bumper     | previous |
+/// | D-pad up/down, sticks, triggers         | ignored  |
+/// | Any other key or controller button      | exit     |
+abstract final class PlayerInput {
+  static final _launchKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.gameButtonA,
+    LogicalKeyboardKey.select, // Android TV / handheld D-pad centre
+  };
+  static final _nextKeys = {
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.gameButtonRight1,
+  };
+  static final _previousKeys = {
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.gameButtonLeft1,
+  };
+  static final _ignoredKeys = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+  };
+
+  /// Null means "ignore this key".
+  static PlayerCommand? forKey(LogicalKeyboardKey key) {
+    if (_launchKeys.contains(key)) return PlayerCommand.launch;
+    if (_nextKeys.contains(key)) return PlayerCommand.next;
+    if (_previousKeys.contains(key)) return PlayerCommand.previous;
+    if (_ignoredKeys.contains(key)) return null;
+    return PlayerCommand.exit;
+  }
+
+  /// Null means "ignore this button".
+  static PlayerCommand? forButton(GamepadButton button) => switch (button) {
+        GamepadButton.a => PlayerCommand.launch,
+        GamepadButton.dpadRight || GamepadButton.rightBumper => PlayerCommand.next,
+        GamepadButton.dpadLeft || GamepadButton.leftBumper => PlayerCommand.previous,
+        // Easy to brush by accident while picking the controller up.
+        GamepadButton.dpadUp ||
+        GamepadButton.dpadDown ||
+        GamepadButton.leftTrigger ||
+        GamepadButton.rightTrigger ||
+        GamepadButton.leftStick ||
+        GamepadButton.rightStick =>
+          null,
+        _ => PlayerCommand.exit,
+      };
+}

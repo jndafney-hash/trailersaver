@@ -1,7 +1,8 @@
 # TrailerSaver
 
 A screensaver that plays trailers of the games you own, in random order,
-fullscreen. See a game you fancy? Press **Enter** (or click) and it starts.
+fullscreen. See a game you fancy? Press **Enter**, **Ⓐ on your controller**
+(or click) and it starts.
 
 Currently supports **Steam** on **Windows**. Epic, GOG, Ubisoft, Battle.net
 (via Playnite), emulators (via ES-DE) and Android handhelds are planned.
@@ -38,21 +39,48 @@ saved, so later starts are instant.
 
 ## Controls
 
-| Action | Does |
-|---|---|
-| **Enter** or **left click** | Launch the game whose trailer is playing |
-| Any other key, or move the mouse | Stop |
+| Keyboard / mouse | Controller | Does |
+|---|---|---|
+| **Enter** or **left click** | **Ⓐ** | Launch the game whose trailer is playing |
+| **→** | **D-pad right** or **right bumper** | Skip to the next trailer |
+| **←** | **D-pad left** or **left bumper** | Go back to the previous trailer |
+| Any other key, or move the mouse | **Ⓑ**, Start, or any other button | Stop |
+
+D-pad up/down, the sticks and the triggers do nothing, so picking up the
+controller won't stop the screensaver. Xbox controllers and most others that
+work with Windows games are supported.
 
 Trailers are **silent** by default. Turn on **Play trailer sound** in the
 settings screen if you want audio.
 
+**Play time:** by default trailers play until you stop them. Under
+*Play time* you can pick a limit (5 minutes to 2 hours). When it runs out
+the trailers stop and the screen goes black, so your monitor can switch off
+as usual. Any key, button or mouse movement then exits.
+
 ## Use it as your Windows screensaver (optional)
 
-The zip includes `TrailerSaver.scr`. Right-click it → **Install**, or copy
-the whole folder somewhere permanent and pick it under
-*Settings → Personalization → Lock screen → Screen saver*.
-Set up your Steam details by running `trailersaver.exe` once first.
-(Screensaver mode is early: the small preview window isn't supported yet.)
+1. Put the extracted folder somewhere permanent first (for example
+   `Documents\TrailerSaver`). Windows runs the app from that folder, so
+   don't move or delete it afterwards.
+2. Open `trailersaver.exe`, enter your Steam details, and under
+   **Windows screensaver** pick how many idle minutes before it starts.
+3. Click **Use as my screensaver**. That's it.
+
+**Turn screensaver off** switches it off again. **Open Windows screensaver
+settings** shows Windows' own dialog, where TrailerSaver appears as the
+selected screensaver and **Settings…** opens TrailerSaver's settings.
+
+Notes:
+- If **On resume, display logon screen** is ticked in that Windows dialog,
+  a game you launch from the screensaver will open behind the lock screen.
+  Untick it if you want to launch games straight from the screensaver.
+- Windows only counts keyboard and mouse as activity, so playing a game
+  with only a controller can let the screensaver start mid-game, as with
+  any screensaver. Games that keep the screen awake (most do) avoid this.
+- The small preview in Windows' dialog stays blank; use **Preview** there
+  instead.
+- It shows on your main monitor only.
 
 You can also start playback directly with `trailersaver.exe --play`.
 

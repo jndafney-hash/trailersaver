@@ -6,7 +6,8 @@ libraries fullscreen and launches the game whose trailer is on screen
 
 - **Targets:** Windows desktop first, Android handhelds later. Do not add
   Windows-only APIs outside `lib/platform/`.
-- **Status:** Milestone 1 (Steam only, Windows fullscreen player).
+- **Status:** Milestone 2 (Steam only; controllers, trailer browsing, play
+  time limit, native Windows screensaver install).
 
 ## Commands
 
@@ -126,8 +127,9 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - Platform-specific code lives only in `lib/platform/` behind an interface
   so Android can provide its own implementation.
 - Packages: `media_kit` (+ `media_kit_video`, `media_kit_libs_video`),
-  `http`, `path_provider`, `window_manager`, `url_launcher`,
-  `shared_preferences`. Ask before adding others.
+  `http`, `path_provider`, `window_manager` (pinned to 0.5.x: 0.6+ is a
+  rewrite), `url_launcher`, `shared_preferences`, `gamepads`, `ffi`.
+  Ask before adding others.
 
 ## Player behaviour
 
@@ -135,9 +137,28 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - **Muted by default.** A "Sound" toggle (plus volume) in settings turns
   audio on; the choice is remembered between runs.
 - Overlay: game title + "Press Enter to play" for a few seconds at clip start.
-- **Exit:** any key except launch keys, or mouse movement beyond a small
-  threshold (ignore the first events after start and sub-pixel jitter).
-- **Launch:** Enter (M1); later also click and controller A. Launching
-  stops playback, fires the LaunchTarget, then exits the app.
+- **Input bindings live only in `services/player_input.dart`** (keyboard
+  and controller → `PlayerCommand`). Controller events come from the
+  `gamepads` plugin via `platform/controller.dart`.
+- **Launch:** Enter, controller A, mouse click. Launching stops playback,
+  fires the LaunchTarget, then exits the app.
+- **Browse:** right/left arrow, D-pad, bumpers → next/previous. The player
+  keeps a history (50) so "previous" really goes back.
+- **Ignored:** D-pad up/down, sticks, triggers (stick drift, picking up the pad).
+- **Exit:** any other key/button, or mouse movement beyond a small
+  threshold (ignore the first 1.5 s and sub-pixel jitter).
+- **Play time limit** (settings, 0 = none): when reached, stop the player
+  and show black (releases the wakelock so the monitor can sleep); any
+  input then exits.
+
+## Windows screensaver
+
+- Same exe, copied to `TrailerSaver.scr` (CI does this; the app also copies
+  it on demand). Args: `/s` run, `/c` or none = settings, `/p <hwnd>` =
+  preview → exit immediately (we don't draw previews).
+- `/s` opens fullscreen + always-on-top + no taskbar button from the start.
+- "Use as my screensaver" (`platform/windows_screensaver.dart`) writes
+  `HKCU\Control Panel\Desktop\SCRNSAVE.EXE` (8.3 path) and calls
+  `SystemParametersInfo` for timeout/active so it applies without sign-out.
 - A clip that fails to load/play is skipped immediately (and its URL
   marked bad for the session); never stall on a black screen.

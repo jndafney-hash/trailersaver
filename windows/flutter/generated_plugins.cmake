@@ -3,6 +3,7 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  gamepads_windows
   media_kit_libs_windows_video
   screen_retriever_windows
   url_launcher_windows

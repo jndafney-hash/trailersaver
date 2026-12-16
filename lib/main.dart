@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
@@ -21,11 +23,13 @@ class LaunchArgs {
 
 Future<void> main(List<String> args) async {
   final launch = LaunchArgs(args);
-  if (launch.preview) return;
+  // Windows' little preview monitor: we don't draw one, just quit (returning
+  // from main would leave an empty window open).
+  if (launch.preview) exit(0);
 
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  await AppWindow.init();
+  await AppWindow.init(screensaver: launch.screensaver);
 
   final services = await AppServices.create(await getApplicationSupportDirectory());
   runApp(TrailerSaverApp(services: services, screensaverMode: launch.screensaver));

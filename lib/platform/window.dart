@@ -9,11 +9,19 @@ class AppWindow {
   static bool get _isDesktop =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-  static Future<void> init() async {
+  /// [screensaver]: started by Windows as a screensaver, so open straight
+  /// into fullscreen, above everything, with no taskbar button.
+  static Future<void> init({bool screensaver = false}) async {
     if (_isDesktop) {
       await windowManager.ensureInitialized();
       await windowManager.waitUntilReadyToShow(
-        const WindowOptions(title: 'TrailerSaver', backgroundColor: Color(0xFF000000)),
+        WindowOptions(
+          title: 'TrailerSaver',
+          backgroundColor: const Color(0xFF000000),
+          fullScreen: screensaver,
+          alwaysOnTop: screensaver,
+          skipTaskbar: screensaver,
+        ),
         () async {
           await windowManager.show();
           await windowManager.focus();

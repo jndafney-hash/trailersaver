@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/result.dart';
+import '../../platform/windows_screensaver.dart';
 import '../../services/settings_store.dart';
 
 /// First-run and settings screen: Steam credentials, sound, start button.
@@ -9,11 +11,15 @@ class SettingsScreen extends StatefulWidget {
   final ValueChanged<Settings> onStart;
   final Future<void> Function() onClearCache;
 
+  /// Saves settings without starting (used before installing the screensaver).
+  final Future<void> Function(Settings) onSave;
+
   const SettingsScreen({
     super.key,
     required this.initial,
     required this.onStart,
     required this.onClearCache,
+    required this.onSave,
     this.error,
   });
 
@@ -26,6 +32,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final _steamId = TextEditingController(text: widget.initial.steamId);
   late bool _soundOn = widget.initial.soundOn;
   late double _volume = widget.initial.volume;
+  late int _screensaverMinutes = widget.initial.screensaverMinutes;
+  late int _playMinutes = widget.initial.playMinutes;
   bool _hideKey = true;
 
   Settings get _current => widget.initial.copyWith(
@@ -33,7 +41,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
         steamId: _steamId.text.trim(),
         soundOn: _soundOn,
         volume: _volume,
+        screensaverMinutes: _screensaverMinutes,
+        playMinutes: _playMinutes,
       );
+
+  void _toast(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _installScreensaver() async {
+    if (!_current.isConfigured) {
+      _toast('Enter your Steam API key and Steam ID first.');
+      return;
+    }
+    await widget.onSave(_current);
+    final result =
+        await WindowsScreensaver.install(idleMinutes: _screensaverMinutes);
+    if (!mounted) return;
+    _toast(switch (result) {
+      Ok() => 'TrailerSaver is now your screensaver. It starts after '
+          '$_screensaverMinutes minute${_screensaverMinutes == 1 ? '' : 's'} idle.',
+      Err(:final failure) => failure.message,
+    });
+  }
+
+  Future<void> _disableScreensaver() async {
+    final result = await WindowsScreensaver.disable();
+    if (!mounted) return;
+    _toast(result.isOk ? 'Windows screensaver turned off.' : result.failureOrNull!.message);
+  }
 
   @override
   void dispose() {
@@ -56,9 +91,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Text('TrailerSaver', style: theme.textTheme.displaySmall),
                 const SizedBox(height: 8),
-                Text('Plays trailers of the games you own. Press Enter or click '
-                    'to play the game on screen; press any other key or move the '
-                    'mouse to stop.',
+                Text('Plays trailers of the games you own. Enter, controller Ⓐ '
+                    'or a click plays the game on screen; left/right (arrow keys '
+                    'or D-pad) skips between trailers; any other key or button, '
+                    'or moving the mouse, stops.',
                     style: theme.textTheme.bodyMedium),
                 const SizedBox(height: 32),
                 Text('Steam', style: theme.textTheme.titleLarge),
@@ -112,6 +148,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const Icon(Icons.volume_up),
                   ],
                 ),
+                const SizedBox(height: 32),
+                Text('Play time', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('Stop trailers after this long. The screen then '
+                          'goes black so your monitor can switch off as usual.'),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButton<int>(
+                      value: _playMinutes,
+                      items: [
+                        const DropdownMenuItem(value: 0, child: Text('No limit')),
+                        for (final m in const [5, 10, 15, 30, 45, 60, 90, 120])
+                          DropdownMenuItem(value: m, child: Text('$m min')),
+                      ],
+                      onChanged: (v) => setState(() => _playMinutes = v ?? 0),
+                    ),
+                  ],
+                ),
+                if (WindowsScreensaver.isSupported) ...[
+                  const SizedBox(height: 32),
+                  Text('Windows screensaver', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text('Start TrailerSaver automatically when the PC is idle. '
+                      'Keep this folder where it is: Windows runs the app from here.',
+                      style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Text('Start after'),
+                      const SizedBox(width: 12),
+                      DropdownButton<int>(
+                        value: _screensaverMinutes,
+                        items: [
+                          for (final m in const [1, 2, 3, 5, 10, 15, 20, 30, 45, 60])
+                            DropdownMenuItem(value: m, child: Text('$m min')),
+                        ],
+                        onChanged: (v) => setState(() => _screensaverMinutes = v ?? 5),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.desktop_windows),
+                        label: const Text('Use as my screensaver'),
+                        onPressed: _installScreensaver,
+                      ),
+                      OutlinedButton(
+                        onPressed: _disableScreensaver,
+                        child: const Text('Turn screensaver off'),
+                      ),
+                      TextButton(
+                        onPressed: WindowsScreensaver.openWindowsSettings,
+                        child: const Text('Open Windows screensaver settings'),
+                      ),
+                    ],
+                  ),
+                ],
                 if (widget.error != null) ...[
                   const SizedBox(height: 16),
                   Card(

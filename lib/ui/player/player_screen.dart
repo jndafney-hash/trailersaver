@@ -9,13 +9,17 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../core/log.dart';
 import '../../core/models/trailer.dart';
 import '../../core/result.dart';
+import '../../platform/controller.dart';
 import '../../services/catalog.dart';
 import '../../services/launcher.dart';
+import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
 import '../../services/shuffle_queue.dart';
 
-/// Fullscreen shuffled trailers. Enter / click launches the game on screen;
-/// any other key or moving the mouse exits.
+/// Fullscreen shuffled trailers. Enter / controller A / click launches the
+/// game on screen; left/right (arrows, D-pad, bumpers) move between
+/// trailers; any other key or button, or moving the mouse, exits.
+/// Bindings live in [PlayerInput].
 class PlayerScreen extends StatefulWidget {
   final Catalog catalog;
   final Settings settings;
@@ -60,8 +64,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final _subs = <StreamSubscription<dynamic>>[];
   final _startedAt = DateTime.now();
 
+  /// Trailers shown so far, so "previous" can go back.
+  final _history = <(PlayableEntry, Trailer)>[];
+  int _historyIndex = -1;
+  static const _maxHistory = 50;
+
   PlayableEntry? _current;
   Trailer? _currentTrailer;
+  DateTime _lastCommandAt = DateTime(0);
+  PlayerCommand? _lastCommand;
   int _generation = 0;
   Timer? _stallTimer;
   Timer? _overlayTimer;
@@ -69,6 +80,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _notice;
   Offset? _mouseAnchor;
   bool _leaving = false;
+
+  /// Set when the "play for N minutes" limit is reached: video stops and
+  /// the screen stays black (so the monitor can sleep) until any input.
+  bool _timedOut = false;
+  Timer? _playLimitTimer;
 
   @override
   void initState() {
@@ -94,6 +110,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (_current == null) _playNext();
     }));
     widget.catalog.addListener(_onCatalogChanged);
+    _subs.add(ControllerInput.commands().listen(_onCommand));
+    final limit = widget.settings.playMinutes;
+    if (limit > 0) _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
     if (!_queue.isEmpty) _playNext();
   }
 
@@ -101,23 +120,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (mounted && _current == null) setState(() {});
   }
 
-  void _playNext() {
-    if (_leaving || !mounted) return;
+  void _onPlayLimit() {
+    if (!mounted || _leaving) return;
+    log('Play time limit reached; going dark');
     _stallTimer?.cancel();
-    final gen = ++_generation;
+    _overlayTimer?.cancel();
+    _generation++;
+    _player.stop();
+    setState(() {
+      _timedOut = true;
+      _current = null;
+      _currentTrailer = null;
+    });
+  }
 
-    PlayableEntry? entry;
-    List<Trailer> usable = const [];
-    // Skip games whose trailers have all failed this session.
-    for (var tries = 0; tries <= _queue.length; tries++) {
-      entry = _queue.next();
-      if (entry == null) break;
-      usable = entry.trailers.where((t) => !_badUrls.contains(t.url)).toList();
-      if (usable.isNotEmpty) break;
-      _queue.remove(entry);
-      entry = null;
+  /// Moves forward: replays history if we went back, else a new pick.
+  void _playNext() {
+    if (_leaving || !mounted || _timedOut) return;
+    while (_historyIndex < _history.length - 1) {
+      final (entry, trailer) = _history[++_historyIndex];
+      if (!_badUrls.contains(trailer.url)) return _show(entry, trailer);
     }
-    if (entry == null) {
+    final pick = _pickNew();
+    if (pick == null) {
+      _stallTimer?.cancel();
+      _generation++;
       setState(() {
         _current = null;
         _currentTrailer = null;
@@ -125,8 +152,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _player.stop();
       return;
     }
+    _history.add(pick);
+    if (_history.length > _maxHistory) _history.removeAt(0);
+    _historyIndex = _history.length - 1;
+    _show(pick.$1, pick.$2);
+  }
 
-    final trailer = (usable..shuffle()).first;
+  /// Goes back to the trailer before this one (or restarts the first).
+  void _playPrevious() {
+    if (_leaving || !mounted || _timedOut || _history.isEmpty) return;
+    var i = _historyIndex - 1;
+    while (i >= 0 && _badUrls.contains(_history[i].$2.url)) {
+      i--;
+    }
+    if (i < 0) i = _historyIndex; // nothing earlier: restart this one
+    if (i < 0) return;
+    _historyIndex = i;
+    final (entry, trailer) = _history[i];
+    _show(entry, trailer);
+  }
+
+  /// A random game from the shuffle bag and one of its working trailers.
+  (PlayableEntry, Trailer)? _pickNew() {
+    for (var tries = 0; tries <= _queue.length; tries++) {
+      final entry = _queue.next();
+      if (entry == null) return null;
+      final usable = entry.trailers.where((t) => !_badUrls.contains(t.url)).toList();
+      if (usable.isNotEmpty) return (entry, (usable..shuffle()).first);
+      // Every trailer of this game failed this session: drop the game.
+      _queue.remove(entry);
+    }
+    return null;
+  }
+
+  void _show(PlayableEntry entry, Trailer trailer) {
+    _stallTimer?.cancel();
+    final gen = ++_generation;
     setState(() {
       _current = entry;
       _currentTrailer = trailer;
@@ -181,19 +242,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool get _inGrace => DateTime.now().difference(_startedAt) < _inputGrace;
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.handled;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter ||
-        key == LogicalKeyboardKey.gameButtonA) {
-      _launch();
-    } else {
-      _exit();
+    if (event is KeyDownEvent) {
+      final command = PlayerInput.forKey(event.logicalKey);
+      if (command != null) _onCommand(command);
     }
     return KeyEventResult.handled;
   }
 
+  void _onCommand(PlayerCommand command) {
+    // On Android a controller button can arrive both as a key event and a
+    // gamepad event; act on it once.
+    final now = DateTime.now();
+    if (command == _lastCommand &&
+        now.difference(_lastCommandAt) < const Duration(milliseconds: 150)) {
+      return;
+    }
+    _lastCommand = command;
+    _lastCommandAt = now;
+    if (_timedOut) {
+      // Dark screen after the time limit: any input just wakes up and leaves.
+      _exit();
+      return;
+    }
+    switch (command) {
+      case PlayerCommand.launch:
+        _launch();
+      case PlayerCommand.next:
+        if (_current != null) _playNext();
+      case PlayerCommand.previous:
+        if (_current != null) _playPrevious();
+      case PlayerCommand.exit:
+        _exit();
+    }
+  }
+
   void _onMouseMove(PointerEvent event) {
+
     if (_inGrace) {
       _mouseAnchor = event.position;
       return;
@@ -210,6 +294,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     _stallTimer?.cancel();
     _overlayTimer?.cancel();
+    _playLimitTimer?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -228,12 +313,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
             onPointerHover: _onMouseMove,
             onPointerMove: _onMouseMove,
             onPointerDown: (e) {
-              if (e.kind == PointerDeviceKind.mouse) _launch();
+              if (e.kind == PointerDeviceKind.mouse) {
+                _timedOut ? _exit() : _launch();
+              }
             },
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (_current != null)
+                if (_timedOut)
+                  const SizedBox.expand()
+                else if (_current != null)
                   Video(controller: _video, controls: NoVideoControls, fill: Colors.black)
                 else
                   _Waiting(catalog: widget.catalog),
@@ -279,7 +368,7 @@ class _TitleOverlay extends StatelessWidget {
                   style: const TextStyle(
                       color: Colors.white, fontSize: 28, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),
-              const Text('Press Enter or click to play',
+              const Text('Enter / Ⓐ to play  ·  ◀ ▶ to browse',
                   style: TextStyle(color: Colors.white70, fontSize: 16)),
             ],
           ),
@@ -345,7 +434,7 @@ class _Waiting extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Colors.white70, fontSize: 20)),
                 const SizedBox(height: 12),
-                const Text('Press any key to go back',
+                const Text('Press any key or button to go back',
                     style: TextStyle(color: Colors.white38, fontSize: 14)),
               ],
             ),
