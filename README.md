@@ -95,7 +95,8 @@ Normally trailers stream from Steam, so they need internet. **Offline mode**
 (in settings) keeps trailers on your PC so they also play without it:
 
 - **Off / Favorites / All games**: which trailers to keep. Favorites keeps only
-  games you starred (unstarring one deletes its saved trailer).
+  games you starred (a game you unstar has its saved trailer removed the next
+  time TrailerSaver opens).
 - **Quality**: HD (about 50–150 MB per trailer) or Smaller (about 480p,
   10–30 MB).
 - **Storage limit**: when it's reached, TrailerSaver stops saving new trailers

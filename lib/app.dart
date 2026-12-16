@@ -193,6 +193,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     super.initState();
     _s.settingsStore.load().then((settings) {
       _s.offlineSync.configure(settings);
+      _s.offlineSync.pruneUnwanted(); // unstarred since last time
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
         if (_s.canStart(settings)) _start(settings);
