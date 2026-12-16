@@ -14,11 +14,25 @@ import '../services/player_input.dart';
 class ControllerInput {
   static Stream<PlayerCommand> commands() {
     final pressed = <(String, GamepadButton)>{};
+    final stick = <(String, GamepadAxis)>{};
     final controller = StreamController<PlayerCommand>();
     StreamSubscription<NormalizedGamepadEvent>? sub;
     controller.onListen = () {
       try {
         sub = Gamepads.normalizedEvents.listen((event) {
+          final axis = event.axis;
+          if (axis != null) {
+            // Left stick left/right browses like the D-pad: a clear push
+            // counts once; small drift never does.
+            final c = PlayerInput.forStick(axis, event.value);
+            final id = (event.gamepadId, axis);
+            if (c != null && event.value.abs() >= 0.7) {
+              if (stick.add(id)) controller.add(c);
+            } else if (event.value.abs() < 0.3) {
+              stick.remove(id);
+            }
+            return;
+          }
           final button = event.button;
           if (button == null) return;
           final id = (event.gamepadId, button);

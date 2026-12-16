@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:gamepads/gamepads.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/log.dart';
@@ -64,6 +65,16 @@ abstract final class IdleWatcher {
     final trigger = IdleTrigger();
     final pads = _Pads();
     var padActivity = DateTime.now();
+    // Every other controller (PlayStation, Switch Pro, ...) through the
+    // same controller support the app uses; XInput above covers Xbox-style
+    // pads and handhelds even when GameInput isn't available.
+    try {
+      Gamepads.normalizedEvents.listen((e) {
+        if (e.button != null || e.value.abs() > 0.5) padActivity = DateTime.now();
+      });
+    } catch (e) {
+      log('Controller events unavailable in idle timer', error: e);
+    }
 
     while (true) {
       await Future<void>.delayed(const Duration(seconds: 2));

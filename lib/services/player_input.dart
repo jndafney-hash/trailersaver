@@ -9,10 +9,10 @@ enum PlayerCommand { launch, next, previous, favorite, exit }
 /// | Input                                   | Command  |
 /// |-----------------------------------------|----------|
 /// | Enter, controller A                     | launch   |
-/// | Right arrow, D-pad right, right bumper  | next     |
-/// | Left arrow, D-pad left, left bumper     | previous |
+/// | Right arrow, D-pad/left stick right, RB | next     |
+/// | Left arrow, D-pad/left stick left, LB   | previous |
 /// | F, controller Y                         | favorite |
-/// | D-pad up/down, sticks, triggers         | ignored  |
+/// | D-pad up/down, other sticks, triggers   | ignored  |
 /// | Any other key or controller button      | exit     |
 abstract final class PlayerInput {
   static final _launchKeys = {
@@ -43,6 +43,12 @@ abstract final class PlayerInput {
     if (_ignoredKeys.contains(key)) return null;
     return PlayerCommand.exit;
   }
+
+  /// Left stick pushed left/right browses; other sticks and directions are
+  /// ignored (drift, picking the controller up).
+  static PlayerCommand? forStick(GamepadAxis axis, double value) => axis == GamepadAxis.leftStickX
+      ? (value > 0 ? PlayerCommand.next : PlayerCommand.previous)
+      : null;
 
   /// Null means "ignore this button".
   static PlayerCommand? forButton(GamepadButton button) => switch (button) {

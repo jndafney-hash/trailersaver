@@ -28,4 +28,11 @@ void main() {
     expect(PlayerInput.forButton(GamepadButton.b), PlayerCommand.exit);
     expect(PlayerInput.forButton(GamepadButton.start), PlayerCommand.exit);
   });
+
+  test('left stick left/right browses, right stick is ignored', () {
+    expect(PlayerInput.forStick(GamepadAxis.leftStickX, 0.9), PlayerCommand.next);
+    expect(PlayerInput.forStick(GamepadAxis.leftStickX, -0.9), PlayerCommand.previous);
+    expect(PlayerInput.forStick(GamepadAxis.rightStickX, 0.9), isNull);
+    expect(PlayerInput.forStick(GamepadAxis.leftStickY, 0.9), isNull);
+  });
 }

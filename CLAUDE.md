@@ -160,9 +160,9 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   `gamepads` plugin via `platform/controller.dart`.
 - **Launch:** Enter, controller A, mouse click. Launching stops playback,
   fires the LaunchTarget, then exits the app.
-- **Browse:** right/left arrow, D-pad, bumpers → next/previous. The player
+- **Browse:** right/left arrow, D-pad, left stick (clear push), bumpers → next/previous. The player
   keeps a history (50) so "previous" really goes back.
-- **Ignored:** D-pad up/down, sticks, triggers (stick drift, picking up the pad).
+- **Ignored:** D-pad up/down, right stick, small stick movement, triggers (drift, picking up the pad).
 - **Exit:** any other key/button, or mouse movement beyond a small
   threshold (ignore the first 1.5 s and sub-pixel jitter).
 - **Discovery Mode** (default on): all owned games; `Game.installState ==

@@ -761,11 +761,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Start over Winhanced and Xbox mode'),
                     subtitle: const Text(
-                      'Windows\' screensaver never starts while Winhanced or the Xbox full '
-                      'screen experience is open, and ignores the controller. This uses '
-                      'TrailerSaver\'s own timer instead: after the time above with no '
-                      'keyboard, mouse or controller input, unless a game is in front. It runs '
-                      'quietly in the background from sign-in and replaces Windows\' screensaver.',
+                      'Starts the trailers by itself after the time above with no controller, '
+                      'keyboard or mouse use, even over Winhanced or Xbox mode (where '
+                      'Windows\' own screensaver never starts). Using the controller counts '
+                      'as activity and resets the timer. Does not start while a game is in '
+                      'front. Runs quietly in the background from sign-in; nothing needs to '
+                      'stay open.',
                     ),
                     value: _idleWatcher,
                     onChanged: _setIdleWatcher,
