@@ -64,7 +64,38 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
       return;
     }
     final key = MenuInput.keyFor(command);
-    if (key != null) _tap(key.$1, key.$2);
+    if (key == null) return;
+    // Steam Input and Xbox mode can also turn the controller into keyboard
+    // keys: if that key just arrived, it has already done the job.
+    final now = _clock.elapsed;
+    final typed = _lastTyped[key.$2];
+    if (typed != null && now - typed < _sameInput) return;
+    _lastFromPad[key.$2] = now;
+    // In a text box, up/down would move the cursor: leave the box instead.
+    final inText =
+        focus?.context?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        focus?.context?.widget is EditableText;
+    if (inText && (command == MenuCommand.up || command == MenuCommand.down)) {
+      command == MenuCommand.down ? focus!.nextFocus() : focus!.previousFocus();
+      return;
+    }
+    _tap(key.$1, key.$2);
+  }
+
+  /// Inputs closer together than this are one press seen twice.
+  static const _sameInput = Duration(milliseconds: 350);
+  final _lastFromPad = <LogicalKeyboardKey, Duration>{};
+  final _lastTyped = <LogicalKeyboardKey, Duration>{};
+
+  /// Real (not synthesized) key presses reaching the menu: drop the ones the
+  /// controller just did.
+  KeyEventResult _onRealKey(FocusNode node, KeyEvent event) {
+    if (event.synthesized || event is KeyUpEvent) return KeyEventResult.ignored;
+    final now = _clock.elapsed;
+    final pad = _lastFromPad[event.logicalKey];
+    if (pad != null && now - pad < _sameInput) return KeyEventResult.handled;
+    _lastTyped[event.logicalKey] = now;
+    return KeyEventResult.ignored;
   }
 
   /// Sends a key press + release through Flutter as if typed. Uses the
@@ -96,5 +127,10 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: _onRealKey,
+    child: widget.child,
+  );
 }

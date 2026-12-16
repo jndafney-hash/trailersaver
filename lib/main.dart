@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'platform/extra_monitors.dart';
+import 'platform/idle_watcher.dart';
 import 'platform/window.dart';
 
 /// Command-line flags. Windows passes `/s` to run a screensaver, `/c` to
@@ -20,11 +21,11 @@ class LaunchArgs {
   final int? parent;
 
   LaunchArgs(List<String> args)
-      : screensaver = args.any((a) => _is(a, '/s') || a == '--play'),
-        preview = args.any((a) => _is(a, '/p')),
-        child = args.contains('--child'),
-        monitor = _value(args, '--monitor='),
-        parent = int.tryParse(_value(args, '--parent=') ?? '');
+    : screensaver = args.any((a) => _is(a, '/s') || a == '--play'),
+      preview = args.any((a) => _is(a, '/p')),
+      child = args.contains('--child'),
+      monitor = _value(args, '--monitor='),
+      parent = int.tryParse(_value(args, '--parent=') ?? '');
 
   static String? _value(List<String> args, String prefix) =>
       args.where((a) => a.startsWith(prefix)).map((a) => a.substring(prefix.length)).firstOrNull;
@@ -40,16 +41,26 @@ Future<void> main(List<String> args) async {
   if (launch.preview) exit(0);
 
   WidgetsFlutterBinding.ensureInitialized();
+  // Background idle timer (Windows): no window, no player.
+  if (args.contains('--watch') && IdleWatcher.isSupported) return IdleWatcher.run();
   MediaKit.ensureInitialized();
   final child = launch.child && launch.monitor != null;
   if (child && launch.parent != null) ExtraMonitors.exitWhenParentGone(launch.parent!);
   await AppWindow.init(
-      screensaver: launch.screensaver || child,
-      monitorId: child ? launch.monitor : null,
-      takeFocus: !child);
+    screensaver: launch.screensaver || child,
+    monitorId: child ? launch.monitor : null,
+    takeFocus: !child,
+  );
 
-  final services =
-      await AppServices.create(await getApplicationSupportDirectory(), extraCopy: child);
-  runApp(TrailerSaverApp(
-      services: services, screensaverMode: launch.screensaver || child, extraCopy: child));
+  final services = await AppServices.create(
+    await getApplicationSupportDirectory(),
+    extraCopy: child,
+  );
+  runApp(
+    TrailerSaverApp(
+      services: services,
+      screensaverMode: launch.screensaver || child,
+      extraCopy: child,
+    ),
+  );
 }

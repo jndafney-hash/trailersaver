@@ -1,4 +1,7 @@
+import 'dart:ffi' hide Size;
 import 'dart:io';
+
+import 'package:ffi/ffi.dart';
 
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
@@ -38,7 +41,7 @@ class AppWindow {
             await windowManager.setFullScreen(true);
           }
           await windowManager.show();
-          if (takeFocus) await windowManager.focus();
+          if (takeFocus) await focus();
         },
       );
     }
@@ -70,7 +73,68 @@ class AppWindow {
   }
 
   static Future<void> focus() async {
-    if (_isDesktop) await windowManager.focus();
+    if (!_isDesktop) return;
+    await windowManager.focus();
+    if (Platform.isWindows) _forceForeground();
+  }
+
+  /// Windows doesn't let a program started in the background (by the idle
+  /// timer) take the screen from the app in front, e.g. Winhanced. Briefly
+  /// joining that app's input queue makes Windows allow it.
+  static void _forceForeground() {
+    try {
+      final user32 = DynamicLibrary.open('user32.dll');
+      final kernel32 = DynamicLibrary.open('kernel32.dll');
+      final findWindowEx = user32
+          .lookupFunction<
+            IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
+            int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)
+          >('FindWindowExW');
+      final threadOf = user32
+          .lookupFunction<
+            Uint32 Function(IntPtr, Pointer<Uint32>),
+            int Function(int, Pointer<Uint32>)
+          >('GetWindowThreadProcessId');
+      final getForeground = user32.lookupFunction<IntPtr Function(), int Function()>(
+        'GetForegroundWindow',
+      );
+      final attach = user32
+          .lookupFunction<Int32 Function(Uint32, Uint32, Int32), int Function(int, int, int)>(
+            'AttachThreadInput',
+          );
+      final setForeground = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+        'SetForegroundWindow',
+      );
+      final bringToTop = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+        'BringWindowToTop',
+      );
+      final currentThread = kernel32.lookupFunction<Uint32 Function(), int Function()>(
+        'GetCurrentThreadId',
+      );
+
+      final cls = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16();
+      final pidOut = calloc<Uint32>();
+      try {
+        var hwnd = 0;
+        while (true) {
+          hwnd = findWindowEx(0, hwnd, cls, nullptr);
+          if (hwnd == 0) return;
+          threadOf(hwnd, pidOut);
+          if (pidOut.value == pid) break;
+        }
+        final front = getForeground();
+        if (front == hwnd) return;
+        final frontThread = front == 0 ? 0 : threadOf(front, nullptr);
+        final me = currentThread();
+        final attached = frontThread != 0 && frontThread != me && attach(me, frontThread, 1) != 0;
+        bringToTop(hwnd);
+        setForeground(hwnd);
+        if (attached) attach(me, frontThread, 0);
+      } finally {
+        calloc.free(cls);
+        calloc.free(pidOut);
+      }
+    } catch (_) {}
   }
 
   /// Puts the (normal-sized) window in the middle of [monitor], so going

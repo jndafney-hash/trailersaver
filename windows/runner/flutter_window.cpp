@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <wchar.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -26,6 +27,9 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  // "--watch" is TrailerSaver's background idle timer: it never shows a window.
+  if (wcsstr(GetCommandLineW(), L"--watch") != nullptr) return true;
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();

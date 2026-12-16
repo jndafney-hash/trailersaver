@@ -198,6 +198,14 @@ Notes:
 
 You can also start playback directly with `trailersaver.exe --play`.
 
+
+**Winhanced or Xbox full screen mode:** Windows' screensaver never starts
+while those are open (they keep the screen awake, and Windows ignores the
+controller). Turn on **Start over Winhanced and Xbox mode** instead: TrailerSaver
+then keeps a small hidden timer running from sign-in and starts the trailers
+after the "Start after" time with no keyboard, mouse or controller input, as
+long as a launcher (not a game) is in front.
+
 ## Troubleshooting
 
 - **"Steam returned no games"**: your profile's Game details aren't

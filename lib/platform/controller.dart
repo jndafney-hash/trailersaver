@@ -54,7 +54,16 @@ class ControllerInput {
       Timer? timer;
       if (MenuInput.repeats(c)) {
         timer = Timer(firstRepeat, () {
-          held[id] = (c, Timer.periodic(repeatEvery, (_) => controller.add(c)));
+          var count = 0;
+          held[id] = (
+            c,
+            Timer.periodic(repeatEvery, (t) {
+              // If the "let go" never arrives (e.g. the window lost focus),
+              // don't keep scrolling forever.
+              if (++count > 60) return t.cancel();
+              controller.add(c);
+            }),
+          );
         });
       }
       held[id] = (c, timer);

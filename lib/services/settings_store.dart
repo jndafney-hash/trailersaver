@@ -37,12 +37,15 @@ class Settings {
   final bool offlineHd;
   final int offlineLimitGb;
 
-    /// Battery saver: 'auto' (when unplugged), 'on' or 'off'. Plays smaller
+  /// Battery saver: 'auto' (when unplugged), 'on' or 'off'. Plays smaller
   /// video, skips decoding muted audio, and pauses downloads and lookups.
   final String batterySaver;
 
-    /// Android: the ES-DE folder, if not found by itself ('' = look for it).
+  /// Android: the ES-DE folder, if not found by itself ('' = look for it).
   final String esdePath;
+
+  /// Windows: TrailerSaver's own idle timer (works over Winhanced / Xbox mode).
+  final bool idleWatcher;
 
   /// Monitors to play on ([Monitor.id]s); empty = the main monitor.
   final List<String> monitors;
@@ -71,9 +74,10 @@ class Settings {
     this.offlineHd = true,
     this.offlineLimitGb = 10,
     this.monitors = const [],
-        this.fillScreen = true,
-        this.batterySaver = 'auto',
+    this.fillScreen = true,
+    this.batterySaver = 'auto',
     this.esdePath = '',
+    this.idleWatcher = false,
   });
 
   /// Steam Web API details entered (only needed when Winhanced isn't used).
@@ -95,9 +99,10 @@ class Settings {
     bool? offlineHd,
     int? offlineLimitGb,
     List<String>? monitors,
-        bool? fillScreen,
-        String? batterySaver,
+    bool? fillScreen,
+    String? batterySaver,
     String? esdePath,
+    bool? idleWatcher,
   }) => Settings(
     steamApiKey: steamApiKey ?? this.steamApiKey,
     steamId: steamId ?? this.steamId,
@@ -114,9 +119,10 @@ class Settings {
     offlineHd: offlineHd ?? this.offlineHd,
     offlineLimitGb: offlineLimitGb ?? this.offlineLimitGb,
     monitors: monitors ?? this.monitors,
-        fillScreen: fillScreen ?? this.fillScreen,
-        batterySaver: batterySaver ?? this.batterySaver,
+    fillScreen: fillScreen ?? this.fillScreen,
+    batterySaver: batterySaver ?? this.batterySaver,
     esdePath: esdePath ?? this.esdePath,
+    idleWatcher: idleWatcher ?? this.idleWatcher,
   );
 }
 
@@ -137,12 +143,14 @@ class SettingsStore {
   static const _offlineHd = 'offline.hd';
   static const _offlineLimitGb = 'offline.limitGb';
   static const _monitors = 'player.monitors';
-    static const _fillScreen = 'player.fillScreen';
-    static const _batterySaver = 'power.batterySaver';
+  static const _fillScreen = 'player.fillScreen';
+  static const _batterySaver = 'power.batterySaver';
   static const _esdePath = 'esde.path';
+  static const _idleWatcher = 'screensaver.idleWatcher';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
+    await p.reload(); // another copy (idle timer, screensaver) may have saved
     return Settings(
       steamApiKey: p.getString(_apiKey) ?? '',
       steamId: p.getString(_steamId) ?? '',
@@ -161,9 +169,10 @@ class SettingsStore {
       offlineHd: p.getBool(_offlineHd) ?? true,
       offlineLimitGb: p.getInt(_offlineLimitGb) ?? 10,
       monitors: p.getStringList(_monitors) ?? const [],
-            fillScreen: p.getBool(_fillScreen) ?? true,
-            batterySaver: p.getString(_batterySaver) ?? 'auto',
+      fillScreen: p.getBool(_fillScreen) ?? true,
+      batterySaver: p.getString(_batterySaver) ?? 'auto',
       esdePath: p.getString(_esdePath) ?? '',
+      idleWatcher: p.getBool(_idleWatcher) ?? false,
     );
   }
 
@@ -184,8 +193,9 @@ class SettingsStore {
     await p.setBool(_offlineHd, s.offlineHd);
     await p.setInt(_offlineLimitGb, s.offlineLimitGb);
     await p.setStringList(_monitors, s.monitors);
-        await p.setBool(_fillScreen, s.fillScreen);
-        await p.setString(_batterySaver, s.batterySaver);
+    await p.setBool(_fillScreen, s.fillScreen);
+    await p.setString(_batterySaver, s.batterySaver);
     await p.setString(_esdePath, s.esdePath.trim());
+    await p.setBool(_idleWatcher, s.idleWatcher);
   }
 }

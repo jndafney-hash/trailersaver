@@ -380,11 +380,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _onCommand(PlayerCommand command) {
-    // On Android a controller button can arrive both as a key event and a
-    // gamepad event; act on it once.
+        // A controller button can arrive both as a key (Steam Input, Xbox mode,
+    // Android) and as a controller event; act on it once.
     final now = DateTime.now();
     if (command == _lastCommand &&
-        now.difference(_lastCommandAt) < const Duration(milliseconds: 150)) {
+        now.difference(_lastCommandAt) < const Duration(milliseconds: 350)) {
       return;
     }
     _lastCommand = command;

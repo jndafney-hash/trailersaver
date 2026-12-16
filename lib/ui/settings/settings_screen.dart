@@ -4,6 +4,7 @@ import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
 import '../../platform/android_bridge.dart';
+import '../../platform/idle_watcher.dart';
 import '../../platform/monitors.dart';
 import '../../platform/windows_screensaver.dart';
 import '../../services/catalog.dart';
@@ -106,6 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late List<String> _monitors = [...widget.initial.monitors];
   late bool _fillScreen = widget.initial.fillScreen;
   late String _batterySaver = widget.initial.batterySaver;
+  late bool _idleWatcher = widget.initial.idleWatcher;
   late final Future<List<Monitor>> _allMonitors = widget.listMonitors();
   bool _hideKey = true;
   late final Future<Map<Store, int>> _counts = widget.storeCounts();
@@ -129,6 +131,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     monitors: _monitors,
     fillScreen: _fillScreen,
     batterySaver: _batterySaver,
+    idleWatcher: _idleWatcher,
   );
 
   /// Turns one monitor on or off. Never leaves none on: that means "main".
@@ -208,6 +211,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _toast('Winhanced wasn\'t found. Enter your Steam API key and Steam ID first.');
       return;
     }
+    if (_idleWatcher) {
+      // Windows' screensaver instead of the idle timer.
+      setState(() => _idleWatcher = false);
+      await IdleWatcher.disable();
+    }
     await widget.onSave(_current);
     final result = await WindowsScreensaver.install(idleMinutes: _screensaverMinutes);
     if (!mounted) return;
@@ -217,6 +225,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             '$_screensaverMinutes minute${_screensaverMinutes == 1 ? '' : 's'} idle.',
       Err(:final failure) => failure.message,
     });
+  }
+
+  Future<void> _setIdleWatcher(bool on) async {
+    setState(() => _idleWatcher = on);
+    await widget.onScreensChanged(_current); // saved first: the timer reads it
+    try {
+      if (on) {
+        // One or the other, so the trailers don't start twice.
+        await WindowsScreensaver.disable();
+        await IdleWatcher.enable();
+        _toast(
+          'TrailerSaver now starts after $_screensaverMinutes min idle, '
+          'also over Winhanced and Xbox mode.',
+        );
+      } else {
+        await IdleWatcher.disable();
+        _toast('Idle timer off.');
+      }
+    } catch (e) {
+      _toast('Could not change the idle timer: $e');
+    }
   }
 
   Future<void> _disableScreensaver() async {
@@ -720,9 +749,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           for (final m in const [1, 2, 3, 5, 10, 15, 20, 30, 45, 60])
                             DropdownMenuItem(value: m, child: Text('$m min')),
                         ],
-                        onChanged: (v) => setState(() => _screensaverMinutes = v ?? 5),
+                        onChanged: (v) {
+                          setState(() => _screensaverMinutes = v ?? 5);
+                          // The idle timer reads it from saved settings.
+                          if (_idleWatcher) widget.onScreensChanged(_current);
+                        },
                       ),
                     ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Start over Winhanced and Xbox mode'),
+                    subtitle: const Text(
+                      'Windows\' screensaver never starts while Winhanced or the Xbox full '
+                      'screen experience is open, and ignores the controller. This uses '
+                      'TrailerSaver\'s own timer instead: after the time above with no '
+                      'keyboard, mouse or controller input, unless a game is in front. It runs '
+                      'quietly in the background from sign-in and replaces Windows\' screensaver.',
+                    ),
+                    value: _idleWatcher,
+                    onChanged: _setIdleWatcher,
                   ),
                   const SizedBox(height: 12),
                   Wrap(
