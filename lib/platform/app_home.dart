@@ -24,7 +24,41 @@ abstract final class AppHome {
   static bool get runningFromHome {
     final home = dir;
     if (home == null) return false;
-    return AppUpdater.installDir.path.toLowerCase() == home.path.toLowerCase();
+    return _same(AppUpdater.installDir.path, home.path);
+  }
+
+  /// Same folder, however Windows spells it (case, \\?\ prefix, trailing
+  /// slash, links).
+  static bool _same(String a, String b) {
+    String norm(String p) {
+      var s = p;
+      try {
+        s = Directory(p).resolveSymbolicLinksSync();
+      } catch (_) {}
+      s = s.replaceAll('/', '\\');
+      if (s.startsWith('\\\\?\\')) s = s.substring(4);
+      while (s.endsWith('\\')) {
+        s = s.substring(0, s.length - 1);
+      }
+      return s.toLowerCase();
+    }
+
+    return norm(a) == norm(b);
+  }
+
+  /// Set on a copy started by [handOver], so it never hands over again
+  /// (no endless loop if something about the folder is unexpected).
+  static const _handedOver = 'TRAILERSAVER_HANDED_OVER';
+
+  /// Notes for troubleshooting: %TEMP%\TrailerSaver-update\start.log.
+  static void _note(String text) {
+    try {
+      final d = Directory('${Directory.systemTemp.path}\\TrailerSaver-update')
+        ..createSync(recursive: true);
+      final f = File('${d.path}\\start.log');
+      if (f.existsSync() && f.lengthSync() > 64 * 1024) f.deleteSync();
+      f.writeAsStringSync('${DateTime.now().toIso8601String()} $text\n', mode: FileMode.append);
+    } catch (_) {}
   }
 
   /// Version installed in the home folder (0 = none).
@@ -47,6 +81,12 @@ abstract final class AppHome {
       _noteBuild(home);
       return false;
     }
+    if (Platform.environment[_handedOver] != null) {
+      // Started by another copy yet not in the home folder: never pass it
+      // on again, just open here.
+      _note('Handed over but running from ${AppUpdater.installDir.path}; opening here');
+      return false;
+    }
     final installed = _homeBuild(home);
     try {
       if (installed >= AppVersion.build) {
@@ -55,16 +95,28 @@ abstract final class AppHome {
           '${home.path}\\trailersaver.exe',
           args,
           mode: ProcessStartMode.detached,
+          environment: {_handedOver: '1'},
         );
-        log('Opened TrailerSaver $installed from ${home.path}');
+        _note(
+          'Build ${AppVersion.build} in ${AppUpdater.installDir.path}: '
+          'opened build $installed in ${home.path}',
+        );
         return true;
       }
       // This copy is newer (or the first one): it becomes the home copy.
-      log('Moving build ${AppVersion.build} to ${home.path}');
-      final moved = await AppUpdater.moveTo(home, args);
+      final moved = await AppUpdater.moveTo(
+        home,
+        args,
+        build: AppVersion.build,
+        environment: {_handedOver: '1'},
+      );
+      _note(
+        'Build ${AppVersion.build} in ${AppUpdater.installDir.path}: moving to '
+        '${home.path} (${moved.isOk ? 'started' : 'failed'})',
+      );
       return moved.isOk;
     } catch (e) {
-      log('Could not use the home folder', error: e);
+      _note('Could not use ${home.path}: $e');
       return false;
     }
   }

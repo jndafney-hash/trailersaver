@@ -94,25 +94,36 @@ class AppUpdater {
   /// Copies the running TrailerSaver's folder into [target] with the same
   /// script as updates (after this app quits), then starts it there with
   /// [args]. On Ok the caller should quit right away.
-  static Future<Result<void>> moveTo(Directory target, List<String> args) async {
+  static Future<Result<void>> moveTo(
+    Directory target,
+    List<String> args, {
+    required int build,
+    Map<String, String>? environment,
+  }) async {
     try {
       final work = _work;
       if (!await work.exists()) await work.create(recursive: true);
       final script = File('${work.path}\\update.ps1');
       await script.writeAsString(_script);
       await target.create(recursive: true);
-      await Process.start('powershell.exe', [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', //
-        '-File', script.path,
-        '-ProcessId', '$pid',
-        '-Source', installDir.path,
-        '-Target', target.path,
-        '-Exe', '${target.path}\\trailersaver.exe',
-        if (args.isNotEmpty) ...[
-          '-ExeArgs',
-          args.map((a) => a.contains(' ') ? '"$a"' : a).join(' '),
+      await Process.start(
+        'powershell.exe',
+        [
+          '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', //
+          '-File', script.path,
+          '-ProcessId', '$pid',
+          '-Source', installDir.path,
+          '-Target', target.path,
+          '-Exe', '${target.path}\\trailersaver.exe',
+          '-Build', '$build',
+          if (args.isNotEmpty) ...[
+            '-ExeArgs',
+            args.map((a) => a.contains(' ') ? '"$a"' : a).join(' '),
+          ],
         ],
-      ], mode: ProcessStartMode.detached);
+        mode: ProcessStartMode.detached,
+        environment: environment,
+      );
       return const Ok(null);
     } catch (e) {
       log('Move to home folder failed', error: e);
@@ -190,7 +201,7 @@ class AppUpdater {
   /// checks the program really changed, then starts TrailerSaver again.
   /// Writes update.log next to the zip; the app reads it on the next start.
   static const _script = r'''
-param([int]$ProcessId, [string]$Zip, [string]$Source, [string]$Target, [string]$Exe, [string]$ExeArgs)
+param([int]$ProcessId, [string]$Zip, [string]$Source, [string]$Target, [string]$Exe, [string]$ExeArgs, [int]$Build)
 $ErrorActionPreference = 'Stop'
 $work = Split-Path $MyInvocation.MyCommand.Path
 $log = Join-Path $work 'update.log'
@@ -248,6 +259,7 @@ try {
       throw "$check was not replaced"
     }
   }
+  if ($Build -gt 0) { Set-Content -LiteralPath (Join-Path $Target 'build.txt') -Value $Build }
   Log "UPDATED $($files.Count) files"
 } catch {
   Log "FAILED: $($_.Exception.Message)"
