@@ -1,30 +1,39 @@
-import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A bold outline around whatever is selected when using a controller or
 /// keyboard, so it's easy to see from the couch. Hidden for mouse use.
+///
+/// Only does work when something changes (focus moves, a scroll, the window
+/// resizes), never every frame, so it costs nothing while idle.
 class FocusRing extends StatefulWidget {
-  const FocusRing({super.key});
+  /// Ticks when the page scrolls, so the outline can follow.
+  final Listenable scrolled;
+  const FocusRing({super.key, required this.scrolled});
 
   @override
   State<FocusRing> createState() => _FocusRingState();
 }
 
-class _FocusRingState extends State<FocusRing> {
+class _FocusRingState extends State<FocusRing> with WidgetsBindingObserver {
   Rect? _rect;
 
   @override
   void initState() {
     super.initState();
-    FocusManager.instance.addListener(_check);
+    FocusManager.instance.addListener(_soon);
     FocusManager.instance.addHighlightModeListener(_onMode);
-    // Runs every frame, so the ring follows scrolling.
-    SchedulerBinding.instance.addPersistentFrameCallback((_) {
-      if (mounted) SchedulerBinding.instance.addPostFrameCallback((_) => _check());
-    });
+    widget.scrolled.addListener(_soon);
+    WidgetsBinding.instance.addObserver(this);
+    _soon();
   }
 
-  void _onMode(FocusHighlightMode _) => _check();
+  @override
+  void didChangeMetrics() => _soon();
+
+  void _onMode(FocusHighlightMode _) => _soon();
+
+  /// Measure after the current frame is laid out.
+  void _soon() => WidgetsBinding.instance.addPostFrameCallback((_) => _check());
 
   void _check() {
     if (!mounted) return;
@@ -45,8 +54,10 @@ class _FocusRingState extends State<FocusRing> {
 
   @override
   void dispose() {
-    FocusManager.instance.removeListener(_check);
+    FocusManager.instance.removeListener(_soon);
     FocusManager.instance.removeHighlightModeListener(_onMode);
+    widget.scrolled.removeListener(_soon);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 

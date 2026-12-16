@@ -105,6 +105,13 @@ that game. The controller controls the main (first) monitor.
 **Fill the screen** (on by default) removes black bars by cropping the
 edges when a trailer's shape doesn't match the monitor.
 
+## Battery saver
+
+Settings → **Battery saver**: *When unplugged* (default), *Always* or
+*Never*. While on, trailers play at lower quality (smaller video, less
+decoding), muted audio isn't decoded at all, and offline downloads and new
+trailer lookups pause. On a desktop PC "When unplugged" never kicks in.
+
 ## Offline mode
 
 Normally trailers stream from Steam, so they need internet. **Offline mode**

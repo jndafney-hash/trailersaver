@@ -12,6 +12,7 @@ import 'core/library_source.dart';
 import 'platform/app_updater.dart';
 import 'platform/extra_monitors.dart';
 import 'platform/monitors.dart';
+import 'platform/power.dart';
 import 'platform/steam_paths.dart';
 import 'platform/winhanced_paths.dart';
 import 'platform/window.dart';
@@ -117,6 +118,13 @@ class AppServices {
 
   Future<bool> checkOnline() => isOnline(fetcher.client);
 
+  /// Battery saver in effect right now (always on, or unplugged on auto).
+  static bool saving(Settings s) => switch (s.batterySaver) {
+        'on' => true,
+        'off' => false,
+        _ => Power.onBattery(),
+      };
+
   bool get hasWinhanced {
     final p = winhancedDbPath;
     return p != null && WinhancedDb.exists(p);
@@ -154,6 +162,7 @@ class AppServices {
       disabledStores: settings.disabledStores,
       onlyKeys: settings.favoritesOnly ? favorites.keys : null,
       savedTrailer: (g) => offlineStore[g.key]?.asTrailer,
+      holdLookups: () => saving(settings),
       sources: [librarySource(settings)],
       providers: [
         steamStore,
@@ -210,6 +219,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     super.initState();
     _s.settingsStore.load().then((settings) {
       _s.offlineSync.configure(settings);
+      _s.offlineSync.paused = () => AppServices.saving(_settings ?? settings);
       if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
@@ -222,6 +232,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
 
   bool _online = true;
   final _extra = ExtraMonitors();
+  final _scrolled = ValueNotifier<int>(0);
 
   Future<void> _start(Settings settings) async {
     if (_catalog != null) return;
@@ -330,6 +341,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               launcher: _s.launcher,
               favorites: _s.favorites,
               useController: !widget.extraCopy,
+              lowPower: () => AppServices.saving(settings),
               offline: _s.offlineStore,
               startOnline: _online,
               checkOnline: _s.checkOnline,
@@ -369,11 +381,17 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                 await _s.settingsStore.save(s);
               },
             )),
-      builder: (context, child) => Stack(
-        children: [
-          ?child,
-          if (catalog == null) const FocusRing(),
-        ],
+      builder: (context, child) => NotificationListener<ScrollNotification>(
+        onNotification: (_) {
+          _scrolled.value++;
+          return false;
+        },
+        child: Stack(
+          children: [
+            ?child,
+            if (catalog == null) FocusRing(scrolled: _scrolled),
+          ],
+        ),
       ),
     );
   }

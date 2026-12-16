@@ -24,6 +24,8 @@ import '../../services/shuffle_queue.dart';
 /// game on screen; left/right (arrows, D-pad, bumpers) move between
 /// trailers; any other key or button, or moving the mouse, exits.
 /// Bindings live in [PlayerInput].
+bool _never() => false;
+
 class PlayerScreen extends StatefulWidget {
   final Catalog catalog;
   final Settings settings;
@@ -33,6 +35,9 @@ class PlayerScreen extends StatefulWidget {
   /// Listen to game controllers. Off for extra-monitor copies, so one
   /// button press doesn't act on every screen at once.
   final bool useController;
+
+  /// Battery saver in effect right now (checked for each trailer).
+  final bool Function() lowPower;
 
   /// Trailers saved on this PC: played instead of streaming when there.
   final OfflineStore offline;
@@ -55,6 +60,7 @@ class PlayerScreen extends StatefulWidget {
     required this.launcher,
     required this.favorites,
     this.useController = true,
+    this.lowPower = _never,
     required this.offline,
     required this.startOnline,
     required this.checkOnline,
@@ -119,8 +125,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     _player = Player();
-    _video = VideoController(_player);
+    final saving = widget.lowPower();
+    // Battery saver: draw into a 720p picture instead of full size (less
+    // GPU work every frame; trailers still fill the screen).
+    _video = VideoController(_player,
+        configuration: saving
+            ? const VideoControllerConfiguration(width: 1280, height: 720)
+            : const VideoControllerConfiguration());
     _player.setVolume(widget.settings.soundOn ? widget.settings.volume : 0);
+    // Muted: don't decode audio at all.
+    if (!widget.settings.soundOn) _mpv('aid', 'no');
 
     _subs.add(
       _player.stream.completed.listen((done) {
@@ -175,6 +189,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (_current == null) _playNext();
       }
     });
+  }
+
+  /// Sets an mpv option; ignored where unsupported.
+  void _mpv(String name, String value) {
+    final native = _player.platform;
+    if (native is NativePlayer) {
+      native.setProperty(name, value).catchError((Object e) => log('mpv $name: $e'));
+    }
   }
 
   bool _isSaved(PlayableEntry e) {
@@ -277,7 +299,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _skipCurrent();
       }
     });
-    final source = _isSaved(entry) ? widget.offline.pathFor(entry.game.key)! : trailer.url;
+    final saving = widget.lowPower();
+    // Battery saver: the smaller file, or a lower-quality stream (~540p).
+    _mpv('hls-bitrate', saving ? '2000000' : 'max');
+    final source = _isSaved(entry)
+        ? widget.offline.pathFor(entry.game.key)!
+        : (saving ? trailer.sdFile : null) ?? trailer.url;
     _currentSource = source;
     _player.open(Media(source));
   }

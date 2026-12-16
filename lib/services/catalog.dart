@@ -43,6 +43,11 @@ class Catalog extends ChangeNotifier {
   /// When set, only games whose [Game.key] is in here play.
   final Set<String>? onlyKeys;
 
+    /// Battery saver: once there are enough trailers to keep shuffling,
+  /// stop looking up more (saves network and battery; resumes next time).
+  final bool Function()? holdLookups;
+  static const enoughWhenSaving = 25;
+
   /// A trailer saved on this PC for the game, if any (offline mode).
   final Trailer? Function(Game game)? savedTrailer;
 
@@ -53,6 +58,7 @@ class Catalog extends ChangeNotifier {
     this.disabledStores = const {},
     this.onlyKeys,
     this.savedTrailer,
+      this.holdLookups,
     Random? random,
   }) : _random = random ?? Random();
 
@@ -155,6 +161,10 @@ class Catalog extends ChangeNotifier {
     var networkFailuresInARow = 0;
     var looked = 0;
     for (final (game, provider) in toFetch) {
+      if (entries.length >= enoughWhenSaving && (holdLookups?.call() ?? false)) {
+        log('Battery saver: skipping ${toFetch.length - looked} trailer lookups');
+        break;
+      }
       looked++;
       if (_cancelled) return;
       final result = await provider.trailersFor(game);

@@ -91,6 +91,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late int _offlineLimitGb = widget.initial.offlineLimitGb;
   late List<String> _monitors = [...widget.initial.monitors];
   late bool _fillScreen = widget.initial.fillScreen;
+  late String _batterySaver = widget.initial.batterySaver;
   late final Future<List<Monitor>> _allMonitors = widget.listMonitors();
   bool _hideKey = true;
   late final Future<Map<Store, int>> _counts = widget.storeCounts();
@@ -112,6 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     offlineLimitGb: _offlineLimitGb,
         monitors: _monitors,
         fillScreen: _fillScreen,
+        batterySaver: _batterySaver,
       );
 
   /// Turns one monitor on or off. Never leaves none on: that means "main".
@@ -618,6 +620,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
+
+                // ── Battery ──────────────────────────────────────────────
+                heading('Battery saver'),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('When unplugged')),
+                    ButtonSegment(value: 'on', label: Text('Always')),
+                    ButtonSegment(value: 'off', label: Text('Never')),
+                  ],
+                  selected: {_batterySaver},
+                  onSelectionChanged: (s) {
+                    setState(() => _batterySaver = s.first);
+                    widget.onScreensChanged(_current);
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text('Uses less power: plays trailers at lower quality, and pauses '
+                    'offline downloads and looking up new trailers. On a desktop PC '
+                    '"When unplugged" never kicks in.',
+                    style: theme.textTheme.bodySmall),
 
                 // ── Windows screensaver ──────────────────────────────────
                 if (WindowsScreensaver.isSupported) ...[

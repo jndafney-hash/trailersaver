@@ -60,6 +60,10 @@ class OfflineSync extends ChangeNotifier {
 
   /// The storage limit was reached.
   bool full = false;
+    /// Battery saver: hold downloads while this says so (checked before each).
+  bool Function()? paused;
+  Timer? _retry;
+
   bool _running = false;
   bool _stopped = false;
   Completer<void>? _idle;
@@ -147,7 +151,13 @@ class OfflineSync extends ChangeNotifier {
     _idle = Completer<void>();
     notifyListeners();
     try {
-      while (_queue.isNotEmpty && !_stopped && !full) {
+            while (_queue.isNotEmpty && !_stopped && !full) {
+        if (paused?.call() ?? false) {
+          // Try again later (e.g. once plugged in).
+          _retry?.cancel();
+          _retry = Timer(const Duration(minutes: 5), _pump);
+          break;
+        }
         final entry = _queue.removeAt(0);
         _queued.remove(entry.game.key);
         if (!wants(entry.game) || store.has(entry.game.key)) continue;
@@ -192,8 +202,9 @@ class OfflineSync extends ChangeNotifier {
   }
 
   /// Stops saving (the current download is abandoned).
-  void stop() {
+    void stop() {
     _stopped = true;
+    _retry?.cancel();
     _queue.clear();
     _queued.clear();
     scanning?.removeListener(notifyListeners);

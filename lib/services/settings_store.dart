@@ -37,6 +37,10 @@ class Settings {
   final bool offlineHd;
   final int offlineLimitGb;
 
+    /// Battery saver: 'auto' (when unplugged), 'on' or 'off'. Plays smaller
+  /// video, skips decoding muted audio, and pauses downloads and lookups.
+  final String batterySaver;
+
   /// Monitors to play on ([Monitor.id]s); empty = the main monitor.
   final List<String> monitors;
 
@@ -64,7 +68,8 @@ class Settings {
     this.offlineHd = true,
     this.offlineLimitGb = 10,
     this.monitors = const [],
-    this.fillScreen = true,
+        this.fillScreen = true,
+    this.batterySaver = 'auto',
   });
 
   /// Steam Web API details entered (only needed when Winhanced isn't used).
@@ -86,7 +91,8 @@ class Settings {
     bool? offlineHd,
     int? offlineLimitGb,
     List<String>? monitors,
-    bool? fillScreen,
+        bool? fillScreen,
+    String? batterySaver,
   }) => Settings(
     steamApiKey: steamApiKey ?? this.steamApiKey,
     steamId: steamId ?? this.steamId,
@@ -103,7 +109,8 @@ class Settings {
     offlineHd: offlineHd ?? this.offlineHd,
     offlineLimitGb: offlineLimitGb ?? this.offlineLimitGb,
     monitors: monitors ?? this.monitors,
-    fillScreen: fillScreen ?? this.fillScreen,
+        fillScreen: fillScreen ?? this.fillScreen,
+    batterySaver: batterySaver ?? this.batterySaver,
   );
 }
 
@@ -124,7 +131,8 @@ class SettingsStore {
   static const _offlineHd = 'offline.hd';
   static const _offlineLimitGb = 'offline.limitGb';
   static const _monitors = 'player.monitors';
-  static const _fillScreen = 'player.fillScreen';
+    static const _fillScreen = 'player.fillScreen';
+  static const _batterySaver = 'power.batterySaver';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -146,7 +154,8 @@ class SettingsStore {
       offlineHd: p.getBool(_offlineHd) ?? true,
       offlineLimitGb: p.getInt(_offlineLimitGb) ?? 10,
       monitors: p.getStringList(_monitors) ?? const [],
-      fillScreen: p.getBool(_fillScreen) ?? true,
+            fillScreen: p.getBool(_fillScreen) ?? true,
+      batterySaver: p.getString(_batterySaver) ?? 'auto',
     );
   }
 
@@ -167,6 +176,7 @@ class SettingsStore {
     await p.setBool(_offlineHd, s.offlineHd);
     await p.setInt(_offlineLimitGb, s.offlineLimitGb);
     await p.setStringList(_monitors, s.monitors);
-    await p.setBool(_fillScreen, s.fillScreen);
+        await p.setBool(_fillScreen, s.fillScreen);
+    await p.setString(_batterySaver, s.batterySaver);
   }
 }
