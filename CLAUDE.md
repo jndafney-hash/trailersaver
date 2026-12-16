@@ -147,6 +147,12 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - **Ignored:** D-pad up/down, sticks, triggers (stick drift, picking up the pad).
 - **Exit:** any other key/button, or mouse movement beyond a small
   threshold (ignore the first 1.5 s and sub-pixel jitter).
+- **Discovery Mode** (default on): all owned games; `Game.installState ==
+  notInstalled` shows a corner "Not installed" tag and launches the store's
+  install action (`steam://install/<id>`). Off: Catalog drops notInstalled
+  games before trailer lookup; `unknown` is kept (never hide by mistake).
+  Steam install state comes from local `libraryfolders.vdf` +
+  `appmanifest_*.acf` (StateFlags bit 4), read-only.
 - **Play time limit** (settings, 0 = none): when reached, stop the player
   and show black (releases the wakelock so the monitor can sleep); any
   input then exits.

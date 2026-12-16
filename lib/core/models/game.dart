@@ -1,3 +1,4 @@
+import 'install_state.dart';
 import 'launch_target.dart';
 import 'store.dart';
 import 'trailer.dart';
@@ -16,6 +17,8 @@ class Game {
   /// Empty means "ask a TrailerProvider".
   final List<Trailer> trailers;
 
+  final InstallState installState;
+
   const Game({
     required this.sourceId,
     required this.id,
@@ -23,6 +26,7 @@ class Game {
     required this.store,
     required this.launch,
     this.trailers = const [],
+    this.installState = InstallState.unknown,
   });
 
   String get key => '$sourceId:$id';
@@ -34,7 +38,10 @@ class Game {
         store: store,
         launch: launch,
         trailers: trailers,
+        installState: installState,
       );
+
+  bool get isNotInstalled => installState == InstallState.notInstalled;
 
   @override
   String toString() => 'Game($key, $title)';

@@ -11,6 +11,9 @@ class Settings {
   /// Windows idle time before the screensaver starts.
   final int screensaverMinutes;
 
+  /// Show games that aren't installed too (marked with a tag).
+  final bool discoveryMode;
+
   /// Stop trailers (black screen, monitor may sleep) after this many
   /// minutes. 0 = no limit.
   final int playMinutes;
@@ -22,6 +25,7 @@ class Settings {
     this.volume = 50,
     this.screensaverMinutes = 5,
     this.playMinutes = 0,
+    this.discoveryMode = true,
   });
 
   bool get isConfigured => steamApiKey.trim().isNotEmpty && steamId.trim().isNotEmpty;
@@ -32,7 +36,8 @@ class Settings {
           bool? soundOn,
           double? volume,
           int? screensaverMinutes,
-          int? playMinutes}) =>
+          int? playMinutes,
+          bool? discoveryMode}) =>
       Settings(
         steamApiKey: steamApiKey ?? this.steamApiKey,
         steamId: steamId ?? this.steamId,
@@ -40,6 +45,7 @@ class Settings {
         volume: volume ?? this.volume,
         screensaverMinutes: screensaverMinutes ?? this.screensaverMinutes,
         playMinutes: playMinutes ?? this.playMinutes,
+        discoveryMode: discoveryMode ?? this.discoveryMode,
       );
 }
 
@@ -51,6 +57,7 @@ class SettingsStore {
   static const _volume = 'player.volume';
   static const _screensaverMinutes = 'screensaver.minutes';
   static const _playMinutes = 'player.playMinutes';
+  static const _discoveryMode = 'library.discoveryMode';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -61,6 +68,7 @@ class SettingsStore {
       volume: p.getDouble(_volume) ?? 50,
       screensaverMinutes: p.getInt(_screensaverMinutes) ?? 5,
       playMinutes: p.getInt(_playMinutes) ?? 0,
+      discoveryMode: p.getBool(_discoveryMode) ?? true,
     );
   }
 
@@ -72,5 +80,6 @@ class SettingsStore {
     await p.setDouble(_volume, s.volume);
     await p.setInt(_screensaverMinutes, s.screensaverMinutes);
     await p.setInt(_playMinutes, s.playMinutes);
+    await p.setBool(_discoveryMode, s.discoveryMode);
   }
 }

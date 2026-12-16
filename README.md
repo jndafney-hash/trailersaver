@@ -50,6 +50,12 @@ D-pad up/down, the sticks and the triggers do nothing, so picking up the
 controller won't stop the screensaver. Xbox controllers and most others that
 work with Windows games are supported.
 
+**Discovery Mode** (settings, on by default): trailers for every game you
+own. Games that aren't installed get a small **Not installed** tag in the
+top-right corner, and Enter/Ⓐ opens Steam's install window for them. Turn
+it off to see installed games only, so Enter/Ⓐ always starts playing.
+TrailerSaver reads Steam's install list on this PC (it never changes it).
+
 Trailers are **silent** by default. Turn on **Play trailer sound** in the
 settings screen if you want audio.
 

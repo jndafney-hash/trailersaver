@@ -2,11 +2,13 @@ import '../../core/cache/json_cache.dart';
 import '../../core/library_source.dart';
 import '../../core/log.dart';
 import '../../core/models/game.dart';
+import '../../core/models/install_state.dart';
 import '../../core/models/store.dart';
 import '../../core/net/http_fetcher.dart';
 import '../../core/result.dart';
 import '../../services/launch_uris.dart';
 import 'steam_id.dart';
+import 'steam_local_library.dart';
 
 /// The user's owned Steam games, from the Steam Web API.
 class SteamLibrarySource implements LibrarySource {
@@ -17,7 +19,11 @@ class SteamLibrarySource implements LibrarySource {
   final String apiKey;
   final String steamIdInput;
 
+  /// Reads install state from Steam's files on this PC. Null = unknown.
+  final SteamLocalLibrary? local;
+
   SteamLibrarySource({
+    this.local,
     required this.fetcher,
     required this.cache,
     required this.apiKey,
@@ -32,6 +38,25 @@ class SteamLibrarySource implements LibrarySource {
 
   @override
   Future<Result<List<Game>>> loadGames({bool forceRefresh = false}) async {
+    final result = await _loadOwned(forceRefresh);
+    if (result case Ok(:final value)) return Ok(await _withInstallState(value));
+    return result;
+  }
+
+  /// Marks each game installed / not installed. Not-installed games launch
+  /// Steam's install dialog instead of trying to run.
+  Future<List<Game>> _withInstallState(List<Game> games) async {
+    final installed = await local?.installedAppIds();
+    if (installed == null) return games;
+    return [
+      for (final g in games)
+        installed.contains(g.id)
+            ? _game(g.id, g.title, InstallState.installed)
+            : _game(g.id, g.title, InstallState.notInstalled),
+    ];
+  }
+
+  Future<Result<List<Game>>> _loadOwned(bool forceRefresh) async {
     if (apiKey.trim().isEmpty) {
       return const Err(Failure(FailureKind.invalidInput, 'Enter your Steam Web API key.'));
     }
@@ -117,12 +142,17 @@ class SteamLibrarySource implements LibrarySource {
     return Ok(result);
   }
 
-  static Game _game(String appId, String name) => Game(
+  static Game _game(String appId, String name,
+          [InstallState state = InstallState.unknown]) =>
+      Game(
         sourceId: 'steam',
         id: appId,
         title: name,
         store: Store.steam,
-        launch: LaunchUris.steam(appId),
+        launch: state == InstallState.notInstalled
+            ? LaunchUris.steamInstall(appId)
+            : LaunchUris.steam(appId),
+        installState: state,
       );
 
   List<Game> _gamesFromCache(Object cached) => [

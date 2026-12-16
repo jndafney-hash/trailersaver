@@ -330,8 +330,48 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   _TitleOverlay(
                     title: _current!.game.title,
                     visible: _overlayVisible,
+                    notInstalled: _current!.game.isNotInstalled,
                   ),
+                if (_current != null && _current!.game.isNotInstalled)
+                  const _NotInstalledTag(),
                 if (_notice != null) _Notice(text: _notice!),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small, always-visible corner tag on trailers of games that aren't
+/// installed (Discovery Mode).
+class _NotInstalledTag extends StatelessWidget {
+  const _NotInstalledTag();
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: 32,
+      right: 32,
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: 0.8,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.8)),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.download_rounded, color: Colors.amber, size: 18),
+                SizedBox(width: 6),
+                Text('Not installed',
+                    style: TextStyle(
+                        color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
               ],
             ),
           ),
@@ -344,7 +384,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 class _TitleOverlay extends StatelessWidget {
   final String title;
   final bool visible;
-  const _TitleOverlay({required this.title, required this.visible});
+  final bool notInstalled;
+  const _TitleOverlay(
+      {required this.title, required this.visible, this.notInstalled = false});
 
   @override
   Widget build(BuildContext context) {
@@ -368,7 +410,10 @@ class _TitleOverlay extends StatelessWidget {
                   style: const TextStyle(
                       color: Colors.white, fontSize: 28, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),
-              const Text('Enter / Ⓐ to play  ·  ◀ ▶ to browse',
+              Text(
+                  notInstalled
+                      ? 'Enter / Ⓐ to install  ·  ◀ ▶ to browse'
+                      : 'Enter / Ⓐ to play  ·  ◀ ▶ to browse',
                   style: TextStyle(color: Colors.white70, fontSize: 16)),
             ],
           ),

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trailersaver/core/library_source.dart';
+import 'package:trailersaver/core/models/install_state.dart';
 import 'package:trailersaver/core/models/game.dart';
 import 'package:trailersaver/core/models/store.dart';
 import 'package:trailersaver/core/models/trailer.dart';
@@ -10,8 +11,13 @@ import 'package:trailersaver/core/trailer_provider.dart';
 import 'package:trailersaver/services/catalog.dart';
 import 'package:trailersaver/services/launch_uris.dart';
 
-Game g(String id) => Game(
-    sourceId: 'fake', id: id, title: id, store: Store.steam, launch: LaunchUris.steam(id));
+Game g(String id, [InstallState state = InstallState.unknown]) => Game(
+    sourceId: 'fake',
+    id: id,
+    title: id,
+    store: Store.steam,
+    launch: LaunchUris.steam(id),
+    installState: state);
 
 class FakeSource implements LibrarySource {
   final Result<List<Game>> result;
@@ -82,5 +88,37 @@ void main() {
     await catalog.load();
     expect(catalog.status, CatalogStatus.failed);
     expect(catalog.message, contains('bad key'));
+  });
+
+  group('Discovery Mode', () {
+    final games = [
+      g('in', InstallState.installed),
+      g('out', InstallState.notInstalled),
+    ];
+    final allHaveTrailers = FakeProvider({'in': [t1], 'out': [t1]}, (_) => const Ok([]));
+
+    test('on: every game, uninstalled included', () async {
+      final c = Catalog(
+          sources: [FakeSource(Ok(games))], providers: [allHaveTrailers], discoveryMode: true);
+      await c.load();
+      expect(c.entries.map((e) => e.game.id).toSet(), {'in', 'out'});
+    });
+
+    test('off: installed games only', () async {
+      final c = Catalog(
+          sources: [FakeSource(Ok(games))], providers: [allHaveTrailers], discoveryMode: false);
+      await c.load();
+      expect(c.entries.map((e) => e.game.id), ['in']);
+    });
+
+    test('off but install state unknown: keeps everything and says why', () async {
+      final c = Catalog(
+          sources: [FakeSource(Ok([g('in'), g('out')]))],
+          providers: [allHaveTrailers],
+          discoveryMode: false);
+      await c.load();
+      expect(c.entries, hasLength(2));
+      expect(c.message, contains('installed'));
+    });
   });
 }

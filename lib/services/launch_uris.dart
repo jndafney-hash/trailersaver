@@ -7,6 +7,10 @@ abstract final class LaunchUris {
   static LaunchTarget steam(String appId) =>
       UriLaunch('steam://rungameid/$appId');
 
+  /// Opens Steam's install dialog for a game that isn't installed.
+  static LaunchTarget steamInstall(String appId) =>
+      UriLaunch('steam://install/$appId');
+
   static LaunchTarget epic(
           {required String namespace,
           required String catalogItemId,

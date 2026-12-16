@@ -34,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late double _volume = widget.initial.volume;
   late int _screensaverMinutes = widget.initial.screensaverMinutes;
   late int _playMinutes = widget.initial.playMinutes;
+  late bool _discoveryMode = widget.initial.discoveryMode;
   bool _hideKey = true;
 
   Settings get _current => widget.initial.copyWith(
@@ -43,6 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         volume: _volume,
         screensaverMinutes: _screensaverMinutes,
         playMinutes: _playMinutes,
+        discoveryMode: _discoveryMode,
       );
 
   void _toast(String text) =>
@@ -125,6 +127,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 32),
+                Text('Library', style: theme.textTheme.titleLarge),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Discovery Mode'),
+                  subtitle: Text(_discoveryMode
+                      ? 'On: trailers for every game you own. Games that aren\'t '
+                          'installed are tagged, and Enter/Ⓐ opens Steam\'s install screen.'
+                      : 'Off: only installed games, so Enter/Ⓐ always starts playing.'),
+                  value: _discoveryMode,
+                  onChanged: (v) => setState(() => _discoveryMode = v),
+                ),
+                const SizedBox(height: 16),
                 Text('Sound', style: theme.textTheme.titleLarge),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

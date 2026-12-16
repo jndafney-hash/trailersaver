@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import 'core/cache/json_cache.dart';
 import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
+import 'platform/steam_paths.dart';
 import 'platform/window.dart';
 import 'services/catalog.dart';
 import 'services/launcher.dart';
 import 'services/settings_store.dart';
 import 'sources/steam/steam_library_source.dart';
+import 'sources/steam/steam_local_library.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
 import 'ui/player/player_screen.dart';
 import 'ui/settings/settings_screen.dart';
@@ -41,8 +43,10 @@ class AppServices {
   /// Builds a catalog from every configured source. New sources are wired
   /// in here (see CLAUDE.md).
   Catalog buildCatalog(Settings settings) => Catalog(
+        discoveryMode: settings.discoveryMode,
         sources: [
           SteamLibrarySource(
+            local: SteamLocalLibrary(findSteamRoot: findSteamRoot),
             fetcher: fetcher,
             cache: steamLibraryCache,
             apiKey: settings.steamApiKey,

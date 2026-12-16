@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../core/library_source.dart';
 import '../core/log.dart';
 import '../core/models/game.dart';
+import '../core/models/install_state.dart';
 import '../core/models/trailer.dart';
 import '../core/result.dart';
 import '../core/trailer_provider.dart';
@@ -31,7 +32,15 @@ class Catalog extends ChangeNotifier {
   final List<TrailerProvider> providers;
   final Random _random;
 
-  Catalog({required this.sources, required this.providers, Random? random})
+  /// On: every owned game. Off: installed games only (games whose install
+  /// state is unknown are kept, so nothing vanishes by mistake).
+  final bool discoveryMode;
+
+  Catalog(
+      {required this.sources,
+      required this.providers,
+      this.discoveryMode = true,
+      Random? random})
       : _random = random ?? Random();
 
   CatalogStatus status = CatalogStatus.idle;
@@ -66,6 +75,16 @@ class Catalog extends ChangeNotifier {
           problems.add('${source.displayName}: ${failure.message}');
       }
       if (_cancelled) return;
+    }
+    if (!discoveryMode && games.isNotEmpty) {
+      final known = games.where((g) => g.installState != InstallState.unknown);
+      if (known.isEmpty) {
+        problems.add('Couldn\'t tell which games are installed (Steam wasn\'t '
+            'found on this PC), so all games are shown.');
+      } else {
+        games.removeWhere((g) => g.isNotInstalled);
+        if (games.isEmpty) problems.add('None of your games are installed.');
+      }
     }
     if (games.isEmpty) {
       status = CatalogStatus.failed;
