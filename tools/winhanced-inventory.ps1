@@ -146,15 +146,22 @@ W "Windows: $([Environment]::OSVersion.VersionString)"
 W ''
 
 $roots = @($env:APPDATA, $env:LOCALAPPDATA, (Join-Path $env:LOCALAPPDATA 'Packages'), $env:ProgramData, $env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ -and (Test-Path $_) }
+Write-Host 'TrailerSaver: looking for Winhanced folders (read-only)...'
 $dirs = foreach ($r in $roots) { Get-ChildItem -LiteralPath $r -Directory -Force | Where-Object { $_.Name -match '(?i)winhanced' } }
 
-# Also report how Winhanced is registered with Windows (launch links, installed location).
-W '== Registered URL schemes mentioning Winhanced (for launching) =='
-Get-ChildItem 'Registry::HKEY_CLASSES_ROOT' | Where-Object { $_.PSChildName -notmatch '^\.' } | ForEach-Object {
-  $cmd = (Get-ItemProperty -LiteralPath (Join-Path $_.PSPath 'shell\open\command')).'(default)'
-  if ($cmd -match '(?i)winhanced') { W "  $($_.PSChildName)://   ->  $cmd" }
+# Also report how Winhanced is registered with Windows (launch links).
+# Only keys with "winhanced" in their name are read, so this stays fast.
+Write-Host 'Checking Winhanced launch links...'
+W '== Registered URL schemes / classes mentioning Winhanced (for launching) =='
+foreach ($classes in @('HKCU:\Software\Classes', 'HKLM:\Software\Classes')) {
+  Get-ChildItem -LiteralPath $classes | Where-Object { $_.PSChildName -match '(?i)winhanced' } | ForEach-Object {
+    $cmd = (Get-ItemProperty -LiteralPath (Join-Path $_.PSPath 'shell\open\command')).'(default)'
+    $isUrl = $null -ne (Get-ItemProperty -LiteralPath $_.PSPath).'URL Protocol'
+    W "  $($_.PSChildName)$(if ($isUrl) { '://  (URL scheme)' } else { '' })   ->  $cmd"
+  }
 }
 W ''
+Write-Host 'Checking installed programs...'
 W '== Installed program entries =='
 Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
   Where-Object { $_.DisplayName -match '(?i)winhanced' } |
@@ -164,6 +171,7 @@ W ''
 if (-not $dirs) { W 'No Winhanced folders found in AppData, LocalAppData, Packages, ProgramData or Program Files.' }
 
 foreach ($d in $dirs) {
+  Write-Host "Reading folder: $($d.FullName)"
   W "=================================================================="
   W "FOLDER: $($d.FullName)"
   W "=================================================================="
@@ -178,6 +186,7 @@ foreach ($d in $dirs) {
 
     $kb = [Math]::Round($f.Length / 1KB, 1)
     if ($f.Name -match $skipFilePattern) { W "- $rel  ($kb KB)  [not opened: name suggests private data]"; continue }
+    Write-Host "  $rel"
     $kind = Get-FileKind $f.FullName
     W "- $rel  ($kb KB, $($f.LastWriteTime.ToString('yyyy-MM-dd')), $kind)"
 
