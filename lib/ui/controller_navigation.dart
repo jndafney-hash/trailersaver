@@ -32,6 +32,17 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
   void initState() {
     super.initState();
     _sub = (widget.commands ?? ControllerInput.menu()).listen(_onCommand);
+    // Android already turns controller buttons into keys; Start is the one
+    // Flutter doesn't act on by itself.
+    if (Platform.isAndroid) HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.gameButtonStart) {
+      widget.onStart?.call();
+      return true;
+    }
+    return false;
   }
 
   void _onCommand(MenuCommand command) {
@@ -80,6 +91,7 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
   @override
   void dispose() {
     _sub?.cancel();
+    HardwareKeyboard.instance.removeHandler(_onKey);
     super.dispose();
   }
 

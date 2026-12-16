@@ -97,6 +97,8 @@ class AppWindow {
   static Future<void> quit() async {
     if (_isDesktop) {
       await windowManager.destroy();
+    } else if (AndroidBridge.available) {
+      await AndroidBridge.quit(); // also ends the screensaver
     } else {
       await SystemNavigator.pop();
     }

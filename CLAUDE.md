@@ -221,6 +221,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   `platform/android_bridge.dart` ↔ `MainActivity.kt` builds and starts it
   (%ROMSAF% needs a persisted folder grant, %ROMPROVIDER% uses our
   FileProvider).
+- Screensaver: `TrailerDream.kt` (DreamService) runs its own FlutterEngine
+  with `main(['--play', '--dream'])`; both it and `MainActivity` use
+  `AndroidChannel.kt`. Quitting goes through the channel (`quit` finishes
+  the dream). "Start after" = system screen timeout (WRITE_SETTINGS).
+  Android only dreams while charging/docked.
+- Controller on Android: the gamepads plugin is inactive (MainActivity isn't
+  a GamepadsCompatibleActivity); Flutter key events (gameButtonA, arrows,
+  gameButtonStart) do the work.
 - Updates: CI builds `TrailerSaver-android.apk` (arm64), signed with the
   `ANDROID_SIGNING` secret (`password:base64 PKCS12`, alias trailersaver;
   never commit the keystore). `version.json` gets `"apk"`;

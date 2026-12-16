@@ -64,6 +64,30 @@ abstract final class AndroidBridge {
   /// Stops the screen dimming and sleeping while trailers play.
   static Future<void> keepScreenOn(bool on) => _call<void>('keepScreenOn', on);
 
+  /// Closes TrailerSaver: the app, or the screensaver when running as one.
+  static Future<void> quit() => _call<void>('quit');
+
+  /// Android's screensaver settings, as far as they can be read.
+  static Future<ScreensaverInfo> screensaverInfo() async {
+    final m = await _call<Map<Object?, Object?>>('screensaverInfo') ?? const {};
+    final timeout = m['timeoutMs'];
+    return ScreensaverInfo(
+      enabled: m['enabled'] as bool?,
+      chosen: m['chosen'] as bool?,
+      timeoutMinutes: timeout is int && timeout > 0 ? (timeout / 60000).round() : null,
+      canSetTimeout: m['canWrite'] == true,
+    );
+  }
+
+  /// Opens Android's "Screen saver" page (Display settings if missing).
+  static Future<void> openScreensaverSettings() => _call<void>('openScreensaverSettings');
+
+  /// Sets the screen timeout, after which Android starts the screensaver.
+  /// False if TrailerSaver may not yet (Android's "Modify system settings"
+  /// page opens so the user can allow it).
+  static Future<bool> setScreenTimeout(int minutes) async =>
+      await _call<bool>('setScreenTimeout', minutes) ?? false;
+
   /// Plugged in / charging.
   static Future<bool?> isCharging() => _call<bool>('isCharging');
 
@@ -77,4 +101,18 @@ abstract final class AndroidBridge {
       return e.message ?? e.code;
     }
   }
+}
+
+class ScreensaverInfo {
+  /// Null when Android doesn't tell apps.
+  final bool? enabled;
+  final bool? chosen;
+  final int? timeoutMinutes;
+  final bool canSetTimeout;
+  const ScreensaverInfo({
+    this.enabled,
+    this.chosen,
+    this.timeoutMinutes,
+    this.canSetTimeout = false,
+  });
 }

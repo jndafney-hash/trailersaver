@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- "Update now" opens Android's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- "Start after": sets the screen timeout, after which Android starts the screensaver. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <application
         android:label="TrailerSaver"
         android:requestLegacyExternalStorage="true"
@@ -36,6 +38,20 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- TrailerSaver as Android's screensaver (Settings → Display → Screen saver). -->
+        <service
+            android:name=".TrailerDream"
+            android:exported="true"
+            android:label="TrailerSaver"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/dream_info" />
+        </service>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

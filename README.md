@@ -40,6 +40,13 @@ Android handhelds are planned.
    point it at a folder ES-DE reads, e.g. `ROMs/steam`. Their trailers come
    from the Steam store and Ⓐ starts them through DroidDeck.
 
+**As the handheld's screensaver:** in TrailerSaver's settings under
+"Screensaver", tap **Open screen saver settings**, pick TrailerSaver and set
+"When to start" to "While charging". Back in TrailerSaver choose **Start
+after** (Android asks once to allow "Modify system settings"). Android only
+starts screensavers while charging or docked; on battery, open TrailerSaver
+and press Start (☰ Start on the controller also works in the menu).
+
 Updates work like on Windows: Settings → Updates → Install. Android shows
 its normal "Update" screen; settings and favorites are kept.
 

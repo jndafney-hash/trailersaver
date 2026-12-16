@@ -21,21 +21,17 @@ abstract final class PlayerInput {
     LogicalKeyboardKey.gameButtonA,
     LogicalKeyboardKey.select, // Android TV / handheld D-pad centre
   };
-  static final _nextKeys = {
-    LogicalKeyboardKey.arrowRight,
-    LogicalKeyboardKey.gameButtonRight1,
-  };
-  static final _previousKeys = {
-    LogicalKeyboardKey.arrowLeft,
-    LogicalKeyboardKey.gameButtonLeft1,
-  };
-  static final _favoriteKeys = {
-    LogicalKeyboardKey.keyF,
-    LogicalKeyboardKey.gameButtonY,
-  };
+  static final _nextKeys = {LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.gameButtonRight1};
+  static final _previousKeys = {LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.gameButtonLeft1};
+  static final _favoriteKeys = {LogicalKeyboardKey.keyF, LogicalKeyboardKey.gameButtonY};
   static final _ignoredKeys = {
     LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.arrowDown,
+    // Android handhelds send these as keys too.
+    LogicalKeyboardKey.gameButtonLeft2,
+    LogicalKeyboardKey.gameButtonRight2,
+    LogicalKeyboardKey.gameButtonThumbLeft,
+    LogicalKeyboardKey.gameButtonThumbRight,
   };
 
   /// Null means "ignore this key".
@@ -50,18 +46,17 @@ abstract final class PlayerInput {
 
   /// Null means "ignore this button".
   static PlayerCommand? forButton(GamepadButton button) => switch (button) {
-        GamepadButton.a => PlayerCommand.launch,
-        GamepadButton.dpadRight || GamepadButton.rightBumper => PlayerCommand.next,
-        GamepadButton.dpadLeft || GamepadButton.leftBumper => PlayerCommand.previous,
-        GamepadButton.y => PlayerCommand.favorite,
-        // Easy to brush by accident while picking the controller up.
-        GamepadButton.dpadUp ||
-        GamepadButton.dpadDown ||
-        GamepadButton.leftTrigger ||
-        GamepadButton.rightTrigger ||
-        GamepadButton.leftStick ||
-        GamepadButton.rightStick =>
-          null,
-        _ => PlayerCommand.exit,
-      };
+    GamepadButton.a => PlayerCommand.launch,
+    GamepadButton.dpadRight || GamepadButton.rightBumper => PlayerCommand.next,
+    GamepadButton.dpadLeft || GamepadButton.leftBumper => PlayerCommand.previous,
+    GamepadButton.y => PlayerCommand.favorite,
+    // Easy to brush by accident while picking the controller up.
+    GamepadButton.dpadUp ||
+    GamepadButton.dpadDown ||
+    GamepadButton.leftTrigger ||
+    GamepadButton.rightTrigger ||
+    GamepadButton.leftStick ||
+    GamepadButton.rightStick => null,
+    _ => PlayerCommand.exit,
+  };
 }

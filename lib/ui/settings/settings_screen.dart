@@ -695,6 +695,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: theme.textTheme.bodySmall,
                 ),
 
+                // ── Android screensaver ──────────────────────────────────
+                if (_android) ...[
+                  heading('Screensaver'),
+                  _AndroidScreensaverSection(toast: _toast),
+                ],
+
                 // ── Windows screensaver ──────────────────────────────────
                 if (WindowsScreensaver.isSupported) ...[
                   heading('Windows screensaver'),
@@ -1164,6 +1170,134 @@ class _EsdeSectionState extends State<_EsdeSection> with WidgetsBindingObserver 
           'Steam and other PC games: in DroidDeck, turn on "Frontend files" and point it '
           'at a folder ES-DE reads (for example ROMs/steam). Their trailers come from '
           'the Steam store and Ⓐ starts them through DroidDeck.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+/// Android: TrailerSaver as the system screensaver, and when it starts.
+class _AndroidScreensaverSection extends StatefulWidget {
+  final void Function(String) toast;
+  const _AndroidScreensaverSection({required this.toast});
+
+  @override
+  State<_AndroidScreensaverSection> createState() => _AndroidScreensaverSectionState();
+}
+
+class _AndroidScreensaverSectionState extends State<_AndroidScreensaverSection>
+    with WidgetsBindingObserver {
+  ScreensaverInfo? _info;
+
+  /// A choice waiting for "Modify system settings" to be allowed.
+  int? _pendingMinutes;
+
+  static const _choices = [1, 2, 3, 5, 10, 15, 30];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back from Android's settings: show what changed, and apply a "Start
+  /// after" choice that was waiting for permission.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    _refresh().then((_) {
+      final pending = _pendingMinutes;
+      if (pending != null && (_info?.canSetTimeout ?? false)) _setMinutes(pending);
+    });
+  }
+
+  Future<void> _refresh() async {
+    final info = await AndroidBridge.screensaverInfo();
+    if (mounted) setState(() => _info = info);
+  }
+
+  Future<void> _setMinutes(int minutes) async {
+    final ok = await AndroidBridge.setScreenTimeout(minutes);
+    if (!mounted) return;
+    if (ok) {
+      _pendingMinutes = null;
+      widget.toast('The screensaver starts after $minutes min idle (while charging).');
+      await _refresh();
+    } else {
+      _pendingMinutes = minutes;
+      widget.toast('Allow "Modify system settings" for TrailerSaver, then come back.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final info = _info;
+    final chosen = info?.chosen;
+    final current = info?.timeoutMinutes;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Android can start TrailerSaver by itself when the handheld sits idle. '
+          'Android only starts screensavers while charging or docked, not on battery; '
+          'on battery, open TrailerSaver and press Start.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            chosen == true ? Icons.check_circle : Icons.looks_one_outlined,
+            color: chosen == true ? Colors.green : null,
+          ),
+          title: Text(
+            chosen == true
+                ? 'TrailerSaver is your screen saver'
+                : 'Choose TrailerSaver as the screen saver',
+          ),
+          subtitle: const Text(
+            'In Android\'s "Screen saver" page: pick TrailerSaver, turn it on, '
+            'and set "When to start" to "While charging" (or "Either").',
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.tonalIcon(
+            icon: const Icon(Icons.settings),
+            label: const Text('Open screen saver settings'),
+            onPressed: AndroidBridge.openScreensaverSettings,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Icon(Icons.looks_two_outlined),
+            const SizedBox(width: 16),
+            const Expanded(child: Text('Start after')),
+            DropdownButton<int>(
+              value: _choices.contains(current) ? current : null,
+              hint: Text(current == null ? 'Choose' : '$current min'),
+              items: [for (final m in _choices) DropdownMenuItem(value: m, child: Text('$m min'))],
+              onChanged: (m) {
+                if (m != null) _setMinutes(m);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'This is Android\'s screen timeout: on battery the screen just turns off after '
+          'this long, as usual. The first time, Android asks you to allow TrailerSaver to '
+          '"Modify system settings". To try the screensaver now, use "Start now" in '
+          'Android\'s screen saver page.',
           style: theme.textTheme.bodySmall,
         ),
       ],
