@@ -11,6 +11,7 @@ import '../../core/models/game.dart';
 import '../../core/models/store.dart';
 import '../../core/models/trailer.dart';
 import '../../core/result.dart';
+import '../../platform/android_bridge.dart';
 import '../../platform/controller.dart';
 import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
@@ -128,10 +129,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final saving = widget.lowPower();
     // Battery saver: draw into a 720p picture instead of full size (less
     // GPU work every frame; trailers still fill the screen).
-    _video = VideoController(_player,
-        configuration: saving
-            ? const VideoControllerConfiguration(width: 1280, height: 720)
-            : const VideoControllerConfiguration());
+    _video = VideoController(
+      _player,
+      configuration: saving
+          ? const VideoControllerConfiguration(width: 1280, height: 720)
+          : const VideoControllerConfiguration(),
+    );
     _player.setVolume(widget.settings.soundOn ? widget.settings.volume : 0);
     // Muted: don't decode audio at all.
     if (!widget.settings.soundOn) _mpv('aid', 'no');
@@ -200,9 +203,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   bool _isSaved(PlayableEntry e) {
-    final path = widget.offline.pathFor(e.game.key);
+    final path = _savedPath(e);
     return path != null && !_badUrls.contains(path);
   }
+
+  /// A trailer already on the device: saved for offline, or a local video
+  /// (ES-DE's downloaded media).
+  String? _savedPath(PlayableEntry e) =>
+      widget.offline.pathFor(e.game.key) ??
+      e.trailers.where((t) => t.isLocal).map((t) => t.url).firstOrNull;
 
   /// Offline, only games with a saved trailer can play.
   bool _canPlay(PlayableEntry e) => _online || _isSaved(e);
@@ -214,6 +223,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _onPlayLimit() {
     if (!mounted || _leaving) return;
     log('Play time limit reached; going dark');
+    AndroidBridge.keepScreenOn(false); // let a handheld's screen sleep
     _stallTimer?.cancel();
     _overlayTimer?.cancel();
     _generation++;
@@ -303,7 +313,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // Battery saver: the smaller file, or a lower-quality stream (~540p).
     _mpv('hls-bitrate', saving ? '2000000' : 'max');
     final source = _isSaved(entry)
-        ? widget.offline.pathFor(entry.game.key)!
+        ? _savedPath(entry)!
         : (saving ? trailer.sdFile : null) ?? trailer.url;
     _currentSource = source;
     _player.open(Media(source));
@@ -446,9 +456,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 if (_timedOut)
                   const SizedBox.expand()
                 else if (_current != null)
-                  Video(controller: _video, controls: NoVideoControls,
+                  Video(
+                    controller: _video,
+                    controls: NoVideoControls,
                     // Fill: no black bars, edges cropped if the shapes differ.
-                    fit: widget.settings.fillScreen ? BoxFit.cover : BoxFit.contain, fill: Colors.black)
+                    fit: widget.settings.fillScreen ? BoxFit.cover : BoxFit.contain,
+                    fill: Colors.black,
+                  )
                 else
                   _Waiting(
                     catalog: widget.catalog,

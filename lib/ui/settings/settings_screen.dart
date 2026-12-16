@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
+import '../../platform/android_bridge.dart';
 import '../../platform/monitors.dart';
 import '../../platform/windows_screensaver.dart';
 import '../../services/catalog.dart';
@@ -47,6 +48,13 @@ class SettingsScreen extends StatefulWidget {
   /// Monitor choice or picture fit changed (saved right away).
   final Future<void> Function(Settings) onScreensChanged;
 
+  /// Android: ES-DE found, its folder and the ROMs folder, and "look again"
+  /// (saves settings, returns whether ES-DE was found).
+  final bool esdeFound;
+  final String? esdeFolder;
+  final String? romFolder;
+  final Future<bool> Function(Settings)? onFindEsde;
+
   /// Lists monitors; replaceable for tests.
   final Future<List<Monitor>> Function() listMonitors;
 
@@ -67,6 +75,10 @@ class SettingsScreen extends StatefulWidget {
     required this.onInstallUpdate,
     required this.onScreensChanged,
     this.listMonitors = Monitors.all,
+    this.esdeFound = false,
+    this.esdeFolder,
+    this.romFolder,
+    this.onFindEsde,
     this.error,
   });
 
@@ -77,6 +89,8 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final _apiKey = TextEditingController(text: widget.initial.steamApiKey);
   late final _steamId = TextEditingController(text: widget.initial.steamId);
+  late final _esdePath = TextEditingController(text: widget.initial.esdePath);
+  late bool _esdeFound = widget.esdeFound;
   late bool _soundOn = widget.initial.soundOn;
   late double _volume = widget.initial.volume;
   late int _screensaverMinutes = widget.initial.screensaverMinutes;
@@ -99,6 +113,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Settings get _current => widget.initial.copyWith(
     steamApiKey: _apiKey.text.trim(),
     steamId: _steamId.text.trim(),
+    esdePath: _esdePath.text.trim(),
     soundOn: _soundOn,
     volume: _volume,
     screensaverMinutes: _screensaverMinutes,
@@ -111,17 +126,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     offlineMode: _offlineMode.name,
     offlineHd: _offlineHd,
     offlineLimitGb: _offlineLimitGb,
-        monitors: _monitors,
-        fillScreen: _fillScreen,
-        batterySaver: _batterySaver,
-      );
+    monitors: _monitors,
+    fillScreen: _fillScreen,
+    batterySaver: _batterySaver,
+  );
 
   /// Turns one monitor on or off. Never leaves none on: that means "main".
   void _setMonitor(List<Monitor> all, Monitor m, bool on) {
     final current = Monitors.pick(all, _monitors).map((x) => x.id).toSet();
     on ? current.add(m.id) : current.remove(m.id);
     if (current.isEmpty) return;
-    setState(() => _monitors = [for (final x in all) if (current.contains(x.id)) x.id]);
+    setState(
+      () => _monitors = [
+        for (final x in all)
+          if (current.contains(x.id)) x.id,
+      ],
+    );
     widget.onScreensChanged(_current);
   }
 
@@ -164,14 +184,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     widget.onAppearanceChanged(_current);
   }
 
-  bool get _canStart => widget.winhancedFound || _current.hasSteamAccount;
+  bool get _canStart => _esdeFound || widget.winhancedFound || _current.hasSteamAccount;
+
+  static bool get _android => AndroidBridge.available;
 
   void _toast(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   void _start() {
     if (!_canStart) {
-      _toast('Winhanced wasn\'t found. Enter your Steam API key and Steam ID instead.');
+      _toast(
+        _android
+            ? 'ES-DE wasn\'t found yet. See "Library" below.'
+            : 'Winhanced wasn\'t found. Enter your Steam API key and Steam ID instead.',
+      );
       return;
     }
     widget.onStart(_current);
@@ -203,6 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _apiKey.dispose();
     _steamId.dispose();
+    _esdePath.dispose();
     super.dispose();
   }
 
@@ -259,23 +286,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 // ── Library ──────────────────────────────────────────────
                 heading('Library'),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    widget.winhancedFound ? Icons.check_circle : Icons.info_outline,
-                    color: widget.winhancedFound ? Colors.green : null,
+                if (_android)
+                  _EsdeSection(
+                    found: _esdeFound,
+                    esdeFolder: widget.esdeFolder,
+                    romFolder: widget.romFolder,
+                    path: _esdePath,
+                    onFind: () async {
+                      final found = await widget.onFindEsde?.call(_current) ?? false;
+                      if (!mounted) return;
+                      setState(() => _esdeFound = found);
+                      _toast(
+                        found
+                            ? 'ES-DE found. Press Start to play.'
+                            : 'ES-DE still not found. Check file access and the folder.',
+                      );
+                    },
+                  )
+                else
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      widget.winhancedFound ? Icons.check_circle : Icons.info_outline,
+                      color: widget.winhancedFound ? Colors.green : null,
+                    ),
+                    title: Text(
+                      widget.winhancedFound
+                          ? 'Using your Winhanced library'
+                          : 'Winhanced not found on this PC',
+                    ),
+                    subtitle: Text(
+                      widget.winhancedFound
+                          ? 'Every store Winhanced knows about. Read-only: TrailerSaver never changes it.'
+                          : 'Enter a Steam account below to use your Steam library instead.',
+                    ),
                   ),
-                  title: Text(
-                    widget.winhancedFound
-                        ? 'Using your Winhanced library'
-                        : 'Winhanced not found on this PC',
-                  ),
-                  subtitle: Text(
-                    widget.winhancedFound
-                        ? 'Every store Winhanced knows about. Read-only: TrailerSaver never changes it.'
-                        : 'Enter a Steam account below to use your Steam library instead.',
-                  ),
-                ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Discovery Mode'),
@@ -319,9 +364,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     'to start Remote Play',
                                   )
                                 : store == Store.emulated
-                                ? const Text(
-                                    'Trailers need downloaded videos (ES-DE), '
-                                    'coming later',
+                                ? Text(
+                                    _android
+                                        ? 'Games from ES-DE that have downloaded videos'
+                                        : 'Trailers need downloaded videos (ES-DE), coming later',
                                   )
                                 : null,
                             value: !_disabledStores.contains(store),
@@ -527,45 +573,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 // ── Screens ──────────────────────────────────────────────
                 heading('Screens'),
-                FutureBuilder<List<Monitor>>(
-                  future: _allMonitors,
-                  builder: (context, snap) {
-                    final all = snap.data ?? const <Monitor>[];
-                    if (all.length < 2) {
-                      return Text(
+                if (!_android)
+                  FutureBuilder<List<Monitor>>(
+                    future: _allMonitors,
+                    builder: (context, snap) {
+                      final all = snap.data ?? const <Monitor>[];
+                      if (all.length < 2) {
+                        return Text(
                           snap.connectionState == ConnectionState.done
                               ? 'Trailers play on your monitor. Connect another and they can '
-                                  'play on both.'
+                                    'play on both.'
                               : 'Looking for monitors…',
-                          style: theme.textTheme.bodyMedium);
-                    }
-                    final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text('Play trailers on these monitors. Each one shows its own '
+                          style: theme.textTheme.bodyMedium,
+                        );
+                      }
+                      final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Play trailers on these monitors. Each one shows its own '
                             'trailer; stopping one stops them all.',
-                            style: theme.textTheme.bodyMedium),
-                        for (final (i, m) in all.indexed)
-                          SwitchListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            secondary: const Icon(Icons.monitor),
-                            title: Text(m.label(i)),
-                            value: on.contains(m.id),
-                            onChanged: (v) => _setMonitor(all, m, v),
+                            style: theme.textTheme.bodyMedium,
                           ),
-                      ],
-                    );
-                  },
-                ),
+                          for (final (i, m) in all.indexed)
+                            SwitchListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              secondary: const Icon(Icons.monitor),
+                              title: Text(m.label(i)),
+                              value: on.contains(m.id),
+                              onChanged: (v) => _setMonitor(all, m, v),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Fill the screen'),
-                  subtitle: Text(_fillScreen
-                      ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
-                          '(e.g. ultrawide), its edges are cropped.'
-                      : 'Off: the whole trailer is shown, with black bars if needed.'),
+                  subtitle: Text(
+                    _fillScreen
+                        ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
+                              '(e.g. ultrawide), its edges are cropped.'
+                        : 'Off: the whole trailer is shown, with black bars if needed.',
+                  ),
                   value: _fillScreen,
                   onChanged: (v) {
                     setState(() => _fillScreen = v);
@@ -636,10 +688,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
                 const SizedBox(height: 8),
-                Text('Uses less power: plays trailers at lower quality, and pauses '
-                    'offline downloads and looking up new trailers. On a desktop PC '
-                    '"When unplugged" never kicks in.',
-                    style: theme.textTheme.bodySmall),
+                Text(
+                  'Uses less power: plays trailers at lower quality, and pauses '
+                  'offline downloads and looking up new trailers. On a desktop PC '
+                  '"When unplugged" never kicks in.',
+                  style: theme.textTheme.bodySmall,
+                ),
 
                 // ── Windows screensaver ──────────────────────────────────
                 if (WindowsScreensaver.isSupported) ...[
@@ -891,8 +945,10 @@ class _UpdatesSection extends StatelessWidget {
             if (updates.lastResult case (final ok, final message)) ...[
               const SizedBox(height: 6),
               Text(
-                ok ? '✓ $message' : '$message\nYou can also download the zip from GitHub and copy '
-                    'it over the TrailerSaver folder.',
+                ok
+                    ? '✓ $message'
+                    : '$message\nYou can also download the zip from GitHub and copy '
+                          'it over the TrailerSaver folder.',
                 style: TextStyle(color: ok ? Colors.green : theme.colorScheme.error),
               ),
             ],
@@ -901,8 +957,7 @@ class _UpdatesSection extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text('Folder: ${updates.installPath}',
-                        style: theme.textTheme.bodySmall),
+                    child: Text('Folder: ${updates.installPath}', style: theme.textTheme.bodySmall),
                   ),
                   if (updates.openFolder != null)
                     TextButton(onPressed: updates.openFolder, child: const Text('Open folder')),
@@ -954,6 +1009,164 @@ class _UpdatesSection extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// Android: finding ES-DE, the permissions it needs, and DroidDeck.
+class _EsdeSection extends StatefulWidget {
+  final bool found;
+  final String? esdeFolder;
+  final String? romFolder;
+  final TextEditingController path;
+  final Future<void> Function() onFind;
+  const _EsdeSection({
+    required this.found,
+    required this.esdeFolder,
+    required this.romFolder,
+    required this.path,
+    required this.onFind,
+  });
+
+  @override
+  State<_EsdeSection> createState() => _EsdeSectionState();
+}
+
+class _EsdeSectionState extends State<_EsdeSection> with WidgetsBindingObserver {
+  bool? _fileAccess;
+  bool? _romAccess;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void didUpdateWidget(_EsdeSection old) {
+    super.didUpdateWidget(old);
+    if (old.romFolder != widget.romFolder) _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back from Android's permission pages: check again (and look for ES-DE
+  /// if file access was just allowed).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final hadAccess = _fileAccess;
+    _refresh().then((_) {
+      if (hadAccess == false && _fileAccess == true && !widget.found) widget.onFind();
+    });
+  }
+
+  Future<void> _refresh() async {
+    final files = await AndroidBridge.hasFileAccess();
+    final rom = widget.romFolder;
+    final roms = rom == null ? null : await AndroidBridge.hasFolderAccess(rom);
+    if (mounted) {
+      setState(() {
+        _fileAccess = files;
+        _romAccess = roms;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            widget.found ? Icons.check_circle : Icons.info_outline,
+            color: widget.found ? Colors.green : null,
+          ),
+          title: Text(widget.found ? 'Using ES-DE' : 'ES-DE not found yet'),
+          subtitle: Text(
+            widget.found
+                ? 'Games with downloaded videos, from ${widget.esdeFolder}. '
+                      'Read-only: TrailerSaver never changes ES-DE.'
+                : 'TrailerSaver plays the videos ES-DE downloaded for your games.',
+          ),
+        ),
+        if (_fileAccess == false) ...[
+          Text(
+            'TrailerSaver needs "All files access" to read ES-DE and your ROMs.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Allow file access'),
+            onPressed: AndroidBridge.requestFileAccess,
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: widget.path,
+          decoration: const InputDecoration(
+            labelText: 'ES-DE folder (optional)',
+            hintText: 'Leave empty to find it, e.g. /storage/emulated/0/ES-DE',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.search),
+            label: const Text('Look for ES-DE again'),
+            onPressed: widget.onFind,
+          ),
+        ),
+        if (widget.found && widget.romFolder != null) ...[
+          const SizedBox(height: 16),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              _romAccess == true ? Icons.check_circle : Icons.lock_outline,
+              color: _romAccess == true ? Colors.green : null,
+            ),
+            title: Text(
+              _romAccess == true
+                  ? 'Emulators can open your ROMs folder'
+                  : 'Allow emulators to open your ROMs folder',
+            ),
+            subtitle: Text(
+              'Some emulators (like Cemu) are given games through '
+              'Android\'s folder access. Pick ${widget.romFolder} and tap "Use this folder".',
+            ),
+          ),
+          if (_romAccess != true)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                icon: const Icon(Icons.lock_open),
+                label: const Text('Allow ROMs folder access'),
+                onPressed: () async {
+                  await AndroidBridge.requestFolderAccess(widget.romFolder!);
+                  await _refresh();
+                },
+              ),
+            ),
+        ],
+        const SizedBox(height: 12),
+        Text(
+          'Steam and other PC games: in DroidDeck, turn on "Frontend files" and point it '
+          'at a folder ES-DE reads (for example ROMs/steam). Their trailers come from '
+          'the Steam store and Ⓐ starts them through DroidDeck.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
     );
   }
 }

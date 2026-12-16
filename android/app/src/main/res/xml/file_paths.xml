@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files TrailerSaver can hand to other apps: games (for emulators, like
+     ES-DE's %ROMPROVIDER%) and downloaded updates (for the installer). -->
+<paths>
+    <root-path name="root" path="." />
+    <cache-path name="cache" path="." />
+    <files-path name="files" path="." />
+</paths>

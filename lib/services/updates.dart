@@ -11,7 +11,16 @@ class UpdateInfo {
   final String notes;
   final Uri zipUrl;
   final int? zipBytes;
-  const UpdateInfo({required this.build, required this.notes, required this.zipUrl, this.zipBytes});
+
+  /// The Android app, when the build includes one.
+  final Uri? apkUrl;
+  const UpdateInfo({
+    required this.build,
+    required this.notes,
+    required this.zipUrl,
+    this.zipBytes,
+    this.apkUrl,
+  });
 
   /// Parses the `version.json` the GitHub build publishes next to the zip.
   static UpdateInfo? parse(Object? json, Uri versionUrl) {
@@ -24,6 +33,9 @@ class UpdateInfo {
       notes: '${json['notes'] ?? ''}'.trim(),
       zipUrl: versionUrl.resolve(zip),
       zipBytes: (json['zipBytes'] as num?)?.toInt(),
+      apkUrl: json['apk'] is String && (json['apk'] as String).isNotEmpty
+          ? versionUrl.resolve(json['apk'] as String)
+          : null,
     );
   }
 }
@@ -58,7 +70,11 @@ class Updates extends ChangeNotifier {
     this.locationProblem,
     this.lastResult,
     this.openFolder,
+    this.requireApk = false,
   });
+
+  /// Android: only builds that include the Android app count.
+  final bool requireApk;
 
   /// Where TrailerSaver is installed (shown in settings).
   final String? installPath;
@@ -92,7 +108,7 @@ class Updates extends ChangeNotifier {
         if (info == null) {
           error = 'The update information looked wrong. Try again later.';
           _set(UpdateState.error);
-        } else if (info.build > currentBuild) {
+        } else if (info.build > currentBuild && (!requireApk || info.apkUrl != null)) {
           available = info;
           _set(UpdateState.available);
         } else {

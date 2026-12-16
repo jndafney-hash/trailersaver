@@ -4,38 +4,45 @@ import '../core/models/launch_target.dart';
 /// Only Steam is used in milestone 1; the rest are here for the sources
 /// that come next (see CLAUDE.md).
 abstract final class LaunchUris {
-  static LaunchTarget steam(String appId) =>
-      UriLaunch('steam://rungameid/$appId');
+  static LaunchTarget steam(String appId) => UriLaunch('steam://rungameid/$appId');
 
   /// Opens Steam's install dialog for a game that isn't installed.
-  static LaunchTarget steamInstall(String appId) =>
-      UriLaunch('steam://install/$appId');
+  static LaunchTarget steamInstall(String appId) => UriLaunch('steam://install/$appId');
 
-  static LaunchTarget epic(
-          {required String namespace,
-          required String catalogItemId,
-          required String appName}) =>
-      UriLaunch('com.epicgames.launcher://apps/'
-          '${Uri.encodeComponent(namespace)}%3A'
-          '${Uri.encodeComponent(catalogItemId)}%3A'
-          '${Uri.encodeComponent(appName)}?action=launch&silent=true');
+  static LaunchTarget epic({
+    required String namespace,
+    required String catalogItemId,
+    required String appName,
+  }) => UriLaunch(
+    'com.epicgames.launcher://apps/'
+    '${Uri.encodeComponent(namespace)}%3A'
+    '${Uri.encodeComponent(catalogItemId)}%3A'
+    '${Uri.encodeComponent(appName)}?action=launch&silent=true',
+  );
 
-  static LaunchTarget gog(String gameId) =>
-      UriLaunch('goggalaxy://openGameView/$gameId');
+  static LaunchTarget gog(String gameId) => UriLaunch('goggalaxy://openGameView/$gameId');
 
-  static LaunchTarget ubisoft(String gameId) =>
-      UriLaunch('uplay://launch/$gameId/0');
+  static LaunchTarget ubisoft(String gameId) => UriLaunch('uplay://launch/$gameId/0');
 
-  static LaunchTarget battlenet(String productCode) =>
-      UriLaunch('battlenet://$productCode');
+  static LaunchTarget battlenet(String productCode) => UriLaunch('battlenet://$productCode');
 
   /// Opens Winhanced itself (its registered link with no game in it).
   static LaunchTarget winhanced() => const UriLaunch('winhanced://');
 
   /// Starts a Microsoft Store / Xbox app (`shell:AppsFolder\<PFN>!App`).
-  static LaunchTarget windowsApp(String shellPath) =>
-      CommandLaunch('explorer.exe', [shellPath]);
+  static LaunchTarget windowsApp(String shellPath) => CommandLaunch('explorer.exe', [shellPath]);
 
   static LaunchTarget playnite(String playniteGameId) =>
       UriLaunch('playnite://playnite/start/$playniteGameId');
+
+  /// DroidDeck (Steam on Android): start a game by its DroidDeck/Steam id.
+  /// Only the action is named, so whichever DroidDeck build is installed
+  /// answers (see DroidDeck's docs/frontend-integration.md).
+  static LaunchTarget droidDeck(String appId, {String source = 'STEAM'}) => IntentLaunch(
+    action: 'com.droiddeck.launcher.LAUNCH_GAME',
+    extras: {
+      'app_id': IntentExtra.string(IntentValue.text(appId)),
+      'game_source': IntentExtra.string(IntentValue.text(source)),
+    },
+  );
 }

@@ -55,24 +55,77 @@ jobs:
           name: TrailerSaver-windows
           path: TrailerSaver-windows.zip
 
-      # Keep a "latest" release up to date so the zip has a simple download link.
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # The ANDROID_SIGNING secret is "password:base64 keystore". Without it
+      # the app is signed with a throwaway key (installs, but can't update).
+      - name: Signing key
+        env:
+          ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
+        run: |
+          if [ -n "$ANDROID_SIGNING" ]; then
+            echo "${ANDROID_SIGNING#*:}" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            echo "::add-mask::${ANDROID_SIGNING%%:*}"
+            echo "ANDROID_KEYSTORE_PASSWORD=${ANDROID_SIGNING%%:*}" >> "$GITHUB_ENV"
+            echo "Signing with the release key."
+          else
+            echo "::warning::ANDROID_SIGNING secret not set; using a debug key."
+          fi
+      - run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }} --dart-define=APP_COMMIT=${{ github.sha }}
+      - run: cp build/app/outputs/flutter-apk/app-release.apk TrailerSaver-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrailerSaver-android
+          path: TrailerSaver-android.apk
+
+  # Keep a "latest" release up to date so the downloads have simple links.
+  # Runs if Windows built, even when the Android build failed.
+  publish:
+    needs: [windows, android]
+    if: always() && needs.windows.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish latest build
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ls -l dist
           gh release view latest >/dev/null 2>&1 || \
             gh release create latest --title "Latest build" --prerelease \
               --notes "Built automatically from the newest code on main."
-          gh release upload latest TrailerSaver-windows.zip --clobber
-          # Read by the app's "Check for updates". Uploaded after the zip so
-          # the app never sees a version whose zip isn't there yet.
-          NOTES=$(git log -1 --pretty=%s | python -c "import json,sys;print(json.dumps(sys.stdin.read().strip()))")
-          SIZE=$(stat -c %s TrailerSaver-windows.zip)
-          printf '{"build": %s, "commit": "%s", "zip": "TrailerSaver-windows.zip", "zipBytes": %s, "notes": %s}\n' \
-            "${{ github.run_number }}" "${{ github.sha }}" "$SIZE" "$NOTES" > version.json
+          gh release upload latest dist/TrailerSaver-windows.zip --clobber
+          APK=""
+          if [ -f dist/TrailerSaver-android.apk ]; then
+            gh release upload latest dist/TrailerSaver-android.apk --clobber
+            APK=', "apk": "TrailerSaver-android.apk", "apkBytes": '$(stat -c %s dist/TrailerSaver-android.apk)
+          fi
+          # Read by the app's "Check for updates". Uploaded after the files
+          # so the app never sees a version whose download isn't there yet.
+          NOTES=$(git log -1 --pretty=%s | python3 -c "import json,sys;print(json.dumps(sys.stdin.read().strip()))")
+          SIZE=$(stat -c %s dist/TrailerSaver-windows.zip)
+          printf '{"build": %s, "commit": "%s", "zip": "TrailerSaver-windows.zip", "zipBytes": %s%s, "notes": %s}\n' \
+            "${{ github.run_number }}" "${{ github.sha }}" "$SIZE" "$APK" "$NOTES" > version.json
           cat version.json
+          python3 -m json.tool version.json >/dev/null
           gh release upload latest version.json --clobber
           gh release edit latest --target "${{ github.sha }}" \
-            --notes "Build ${{ github.run_number }}, from commit ${{ github.sha }}."
+            --notes "Build ${{ github.run_number }}, from commit ${{ github.sha }}. Windows: TrailerSaver-windows.zip. Android (AYN Thor / Odin 3 and other arm64 handhelds): TrailerSaver-android.apk."

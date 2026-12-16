@@ -47,6 +47,7 @@ dependencies:
   screen_retriever: ^0.2.2 # monitor list (already used by window_manager)
   ffi: ^2.2.0
   sqlite3: ^3.9.3
+  xml: ^7.2.0 # ES-DE gamelists and system definitions
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +70,11 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # ES-DE's Android system and emulator definitions (MIT, see LICENSE there),
+  # used to start emulators exactly the way ES-DE does.
+  assets:
+    - assets/esde/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

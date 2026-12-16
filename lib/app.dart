@@ -9,6 +9,11 @@ import 'core/cache/json_cache.dart';
 import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
 import 'core/library_source.dart';
+
+import 'package:flutter/services.dart' show rootBundle;
+
+import 'platform/android_bridge.dart';
+import 'platform/android_updater.dart';
 import 'platform/app_updater.dart';
 import 'platform/extra_monitors.dart';
 import 'platform/monitors.dart';
@@ -25,6 +30,7 @@ import 'services/offline_store.dart';
 import 'services/offline_sync.dart';
 import 'services/settings_store.dart';
 import 'services/updates.dart';
+import 'sources/esde/esde_library_source.dart';
 import 'sources/steam/steam_library_source.dart';
 import 'sources/steam/steam_local_library.dart';
 import 'sources/winhanced/winhanced_db.dart';
@@ -98,7 +104,12 @@ class AppServices {
       Updates(
         fetcher: fetcher,
         currentBuild: AppVersion.build,
-        installer: AppUpdater.isSupported ? AppUpdater.install : null,
+        installer: AppUpdater.isSupported
+            ? AppUpdater.install
+            : AndroidUpdater.isSupported
+            ? AndroidUpdater.install
+            : null,
+        requireApk: Platform.isAndroid,
         installPath: AppUpdater.isSupported ? AppUpdater.installDir.path : null,
         locationProblem: AppUpdater.locationProblem(),
         lastResult: extraCopy ? null : AppUpdater.lastResult(),
@@ -120,10 +131,56 @@ class AppServices {
 
   /// Battery saver in effect right now (always on, or unplugged on auto).
   static bool saving(Settings s) => switch (s.batterySaver) {
-        'on' => true,
-        'off' => false,
-        _ => Power.onBattery(),
-      };
+    'on' => true,
+    'off' => false,
+    _ => Power.onBattery(),
+  };
+
+  /// ES-DE on this device (Android), once found.
+  EsdeLibrarySource? esde;
+  String? _esdeKey;
+
+  /// Looks for ES-DE: the folder set in settings, else `ES-DE` at the top
+  /// of internal storage or an SD card. Needs "All files access".
+  Future<void> findEsde(Settings s) async {
+    if (!Platform.isAndroid) return;
+    if (!await AndroidBridge.hasFileAccess()) {
+      esde = null;
+      _esdeKey = null;
+      return;
+    }
+    final roots = await AndroidBridge.storageRoots();
+    String? dir;
+    var root = roots.first;
+    final custom = s.esdePath.trim();
+    if (custom.isNotEmpty) {
+      dir = custom.endsWith('/') ? custom.substring(0, custom.length - 1) : custom;
+      root = roots.firstWhere((r) => dir!.startsWith(r), orElse: () => roots.first);
+    } else {
+      for (final r in roots) {
+        if (EsdePaths.looksLikeEsde('$r/ES-DE')) {
+          dir = '$r/ES-DE';
+          root = r;
+          break;
+        }
+      }
+    }
+    if (dir == null || !EsdePaths.looksLikeEsde(dir)) {
+      esde = null;
+      _esdeKey = null;
+      return;
+    }
+    if (_esdeKey == dir && esde != null) return;
+    _esdeKey = dir;
+    esde = EsdeLibrarySource(
+      paths: EsdePaths.fromDir(dir, storageRoot: root),
+      bundledSystems: await rootBundle.loadString('assets/esde/es_systems.xml'),
+      bundledFindRules: await rootBundle.loadString('assets/esde/es_find_rules.xml'),
+      installed: AndroidBridge.installedPackages,
+    );
+  }
+
+  bool get hasEsde => esde != null;
 
   bool get hasWinhanced {
     final p = winhancedDbPath;
@@ -134,12 +191,13 @@ class AppServices {
       hasWinhanced ? WinhancedLibrarySource(dbPath: winhancedDbPath!) : null;
 
   /// Something to load games from: Winhanced, or a Steam account.
-  bool canStart(Settings s) => hasWinhanced || s.hasSteamAccount;
+  bool canStart(Settings s) => hasEsde || hasWinhanced || s.hasSteamAccount;
 
   /// Library sources in order of preference: Winhanced (every store), then
   /// the Steam Web API if Winhanced can't be read. New sources go here
   /// (see CLAUDE.md).
   LibrarySource librarySource(Settings settings) => FallbackLibrarySource([
+    ?esde,
     ?winhanced,
     if (settings.hasSteamAccount)
       SteamLibrarySource(
@@ -200,8 +258,12 @@ class TrailerSaverApp extends StatefulWidget {
   /// no controller, no downloads; quits when done (see [ExtraMonitors]).
   final bool extraCopy;
 
-  const TrailerSaverApp(
-      {super.key, required this.services, required this.screensaverMode, this.extraCopy = false});
+  const TrailerSaverApp({
+    super.key,
+    required this.services,
+    required this.screensaverMode,
+    this.extraCopy = false,
+  });
 
   @override
   State<TrailerSaverApp> createState() => _TrailerSaverAppState();
@@ -217,7 +279,9 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   @override
   void initState() {
     super.initState();
-    _s.settingsStore.load().then((settings) {
+    Power.startWatching();
+    _s.settingsStore.load().then((settings) async {
+      await _s.findEsde(settings);
       _s.offlineSync.configure(settings);
       _s.offlineSync.paused = () => AppServices.saving(_settings ?? settings);
       if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time
@@ -250,9 +314,12 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       final monitors = Monitors.pick(await Monitors.all(), settings.monitors);
       await AppWindow.setFullScreen(true, monitor: monitors.firstOrNull);
       if (monitors.length > 1) {
-        await _extra.start(monitors.sublist(1), onEnded: (launched) {
-          launched ? _quitAfterLaunch() : _stop();
-        });
+        await _extra.start(
+          monitors.sublist(1),
+          onEnded: (launched) {
+            launched ? _quitAfterLaunch() : _stop();
+          },
+        );
         // The new windows took focus; keys should still reach this one.
         Timer(const Duration(seconds: 3), AppWindow.focus);
       }
@@ -354,33 +421,45 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                 if (s != null && _s.canStart(s)) _start(s);
               },
               child: SettingsScreen(
-              key: ValueKey(_error),
-              initial: settings,
-              error: _error,
-              onStart: _start,
-              onClearCache: _s.clearCaches,
-              onSave: (s) async {
-                await _s.settingsStore.save(s);
-                _settings = s;
-              },
-              winhancedFound: _s.hasWinhanced,
-              storeCounts: () async => await _s.winhanced?.countByStore() ?? const {},
-              favorites: _s.favorites,
-              offlineSync: _s.offlineSync,
-              onOfflineChanged: _offlineChanged,
-              onDownloadNow: _downloadNow,
-              updates: _s.updates,
-              onInstallUpdate: _installUpdate,
-              onAppearanceChanged: (s) async {
-                // Apply right away so the user sees the new colours.
-                setState(() => _settings = s);
-                await _s.settingsStore.save(s);
-              },
-              onScreensChanged: (s) async {
-                _settings = s;
-                await _s.settingsStore.save(s);
-              },
-            )),
+                key: ValueKey(_error),
+                initial: settings,
+                error: _error,
+                onStart: _start,
+                onClearCache: _s.clearCaches,
+                onSave: (s) async {
+                  await _s.settingsStore.save(s);
+                  _settings = s;
+                },
+                winhancedFound: _s.hasWinhanced,
+                storeCounts: () async =>
+                    await (_s.esde?.countByStore() ?? _s.winhanced?.countByStore()) ?? const {},
+                esdeFound: _s.hasEsde,
+                esdeFolder: _s.esde?.paths.esdeDir,
+                romFolder: _s.esde?.paths.romRoot,
+                onFindEsde: (s) async {
+                  _settings = s;
+                  await _s.settingsStore.save(s);
+                  await _s.findEsde(s);
+                  setState(() {});
+                  return _s.hasEsde;
+                },
+                favorites: _s.favorites,
+                offlineSync: _s.offlineSync,
+                onOfflineChanged: _offlineChanged,
+                onDownloadNow: _downloadNow,
+                updates: _s.updates,
+                onInstallUpdate: _installUpdate,
+                onAppearanceChanged: (s) async {
+                  // Apply right away so the user sees the new colours.
+                  setState(() => _settings = s);
+                  await _s.settingsStore.save(s);
+                },
+                onScreensChanged: (s) async {
+                  _settings = s;
+                  await _s.settingsStore.save(s);
+                },
+              ),
+            ),
       builder: (context, child) => NotificationListener<ScrollNotification>(
         onNotification: (_) {
           _scrolled.value++;

@@ -208,6 +208,24 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   downloads, no settings writes, slower Steam lookups; exit code 3 = launched
   a game. Any copy ending stops all; copies quit if the parent disappears.
 
+## Android (ES-DE + DroidDeck)
+
+- `sources/esde/`: reads ES-DE's folders read-only (all-files access).
+  Bundled `assets/esde/es_systems.xml` + `es_find_rules.xml` (ES-DE's
+  Android files, MIT) plus the user's `custom_systems/` overrides. A game
+  plays if it has a video in `downloaded_media/<system>/videos/` (local
+  trailer, works offline) or is a DroidDeck frontend file (`.steam` etc.,
+  content = app id; trailer from the Steam store, launched with DroidDeck's
+  `com.droiddeck.launcher.LAUNCH_GAME` intent).
+- `esde_command.dart` turns an ES-DE command into an `IntentLaunch`;
+  `platform/android_bridge.dart` ↔ `MainActivity.kt` builds and starts it
+  (%ROMSAF% needs a persisted folder grant, %ROMPROVIDER% uses our
+  FileProvider).
+- Updates: CI builds `TrailerSaver-android.apk` (arm64), signed with the
+  `ANDROID_SIGNING` secret (`password:base64 PKCS12`, alias trailersaver;
+  never commit the keystore). `version.json` gets `"apk"`;
+  `platform/android_updater.dart` downloads it and opens the installer.
+
 ## Windows screensaver
 
 - Same exe, copied to `TrailerSaver.scr` (CI does this; the app also copies

@@ -18,7 +18,11 @@ class Trailer {
   /// What to download to keep this trailer offline: a plain video file if
   /// there is one ([hd] picks the bigger one), else the HLS playlist. Null
   /// if neither exists (DASH-only trailers can't be saved).
+  /// A video file on this device (ES-DE's downloaded media), not a stream.
+  bool get isLocal => !url.startsWith('http://') && !url.startsWith('https://');
+
   String? offlineSource({required bool hd}) {
+    if (isLocal) return null; // already on the device
     final direct = hd ? (hdFile ?? sdFile) : (sdFile ?? hdFile);
     if (direct != null) return direct;
     if (isHls || const {'mp4', 'webm', 'm4v', 'mkv'}.contains(_ext(url))) return url;

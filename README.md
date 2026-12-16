@@ -20,6 +20,29 @@ Android handhelds are planned.
    - Windows may show "Windows protected your PC" because the app isn't
      signed. Click **More info → Run anyway**.
 
+## Android handhelds (AYN Thor, Odin 3, ...)
+
+1. On the handheld, download
+   [TrailerSaver-android.apk](https://github.com/jndafney-hash/trailersaver/releases/download/latest/TrailerSaver-android.apk)
+   and open it. Android asks once to allow installing apps from your browser
+   or file manager.
+2. Open TrailerSaver and tap **Allow file access** (Android's "All files
+   access"). It then finds ES-DE by itself (the `ES-DE` folder on internal
+   storage or the SD card). If yours is elsewhere, type the folder and tap
+   **Look for ES-DE again**.
+3. Every game with a video downloaded by ES-DE's scraper plays its video,
+   even without internet. Ⓐ starts the game with the same emulator ES-DE
+   uses (RetroArch, Cemu, Eden, ..., including the alternative emulators you
+   picked in ES-DE).
+4. Cemu and a few other emulators need **Allow ROMs folder access** (pick
+   your ROMs folder, then "Use this folder").
+5. Steam / Epic / GOG games: in DroidDeck turn on **Frontend files** and
+   point it at a folder ES-DE reads, e.g. `ROMs/steam`. Their trailers come
+   from the Steam store and Ⓐ starts them through DroidDeck.
+
+Updates work like on Windows: Settings → Updates → Install. Android shows
+its normal "Update" screen; settings and favorites are kept.
+
 ## First-time setup
 
 **If you use Winhanced:** nothing to set up. TrailerSaver finds your

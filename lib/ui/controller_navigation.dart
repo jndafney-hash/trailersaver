@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -38,6 +39,10 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
       widget.onStart?.call();
       return;
     }
+    // Android already turns controller buttons into key presses for
+    // Flutter (D-pad = arrows, A = select, B = back); doing it again here
+    // would move twice.
+    if (Platform.isAndroid) return;
     final focus = FocusManager.instance.primaryFocus;
     final nothingFocused = focus == null || focus is FocusScopeNode;
     if (nothingFocused && MenuInput.repeats(command)) {
@@ -59,14 +64,16 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
     final manager = ServicesBinding.instance.keyEventManager;
     for (final type in [ui.KeyEventType.down, ui.KeyEventType.up]) {
       // ignore: deprecated_member_use
-      manager.handleKeyData(ui.KeyData(
-        timeStamp: _clock.elapsed,
-        type: type,
-        physical: physical.usbHidUsage,
-        logical: logical.keyId,
-        character: null,
-        synthesized: true,
-      ));
+      manager.handleKeyData(
+        ui.KeyData(
+          timeStamp: _clock.elapsed,
+          type: type,
+          physical: physical.usbHidUsage,
+          logical: logical.keyId,
+          character: null,
+          synthesized: true,
+        ),
+      );
     }
   }
 

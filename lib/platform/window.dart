@@ -3,20 +3,23 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'android_bridge.dart';
 import 'monitors.dart';
 
 /// Window control. Desktop uses window_manager; Android has no windows, so
 /// it uses system UI modes instead. Keep all platform checks in this file.
 class AppWindow {
-  static bool get _isDesktop =>
-      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+  static bool get _isDesktop => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   /// [screensaver]: started by Windows as a screensaver (or as an extra
   /// monitor's player), so open straight into fullscreen, above everything,
   /// with no taskbar button. [monitorId]: the monitor to open on.
   /// [takeFocus]: false for extra monitors, so keys keep going to the main one.
-  static Future<void> init(
-      {bool screensaver = false, String? monitorId, bool takeFocus = true}) async {
+  static Future<void> init({
+    bool screensaver = false,
+    String? monitorId,
+    bool takeFocus = true,
+  }) async {
     if (_isDesktop) {
       await windowManager.ensureInitialized();
       final moveFirst = screensaver && monitorId != null;
@@ -30,8 +33,7 @@ class AppWindow {
         ),
         () async {
           if (moveFirst) {
-            final monitor =
-                (await Monitors.all()).where((m) => m.id == monitorId).firstOrNull;
+            final monitor = (await Monitors.all()).where((m) => m.id == monitorId).firstOrNull;
             if (monitor != null) await _moveTo(monitor);
             await windowManager.setFullScreen(true);
           }
@@ -61,7 +63,9 @@ class AppWindow {
       }
     } else {
       await SystemChrome.setEnabledSystemUIMode(
-          on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+        on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+      await AndroidBridge.keepScreenOn(on);
     }
   }
 
@@ -78,7 +82,8 @@ class AppWindow {
     final centre = monitor.bounds.center / ratio;
     await windowManager.setFullScreen(false);
     await windowManager.setBounds(
-        Rect.fromCenter(center: centre, width: size.width, height: size.height));
+      Rect.fromCenter(center: centre, width: size.width, height: size.height),
+    );
   }
 
   static Future<double> _ratio() async {
