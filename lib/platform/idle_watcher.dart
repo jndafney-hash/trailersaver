@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -69,8 +70,17 @@ abstract final class IdleWatcher {
     // same controller support the app uses; XInput above covers Xbox-style
     // pads and handhelds even when GameInput isn't available.
     try {
+      // Only real use counts: a button going down, or a stick/trigger
+      // moving a good way. Tiny jitter (drift, sensors) never does.
+      final last = <String, double>{};
       Gamepads.normalizedEvents.listen((e) {
-        if (e.button != null || e.value.abs() > 0.5) padActivity = DateTime.now();
+        final key = '${e.gamepadId}/${e.button ?? e.axis}';
+        final before = last[key];
+        last[key] = e.value;
+        final moved = e.button != null
+            ? (e.value >= 0.5 && (before ?? 0) < 0.5)
+            : (before != null && (e.value - before).abs() > 0.35);
+        if (moved) padActivity = DateTime.now();
       });
     } catch (e) {
       log('Controller events unavailable in idle timer', error: e);
@@ -91,11 +101,20 @@ abstract final class IdleWatcher {
       var idle = _keyboardMouseIdle();
       final sincePad = now.difference(padActivity);
       if (sincePad < idle) idle = sincePad;
-      final start = trigger.check(
-        idle: idle,
-        after: Duration(minutes: settings.screensaverMinutes),
-        launcherInFront: isLauncher(_foregroundExe()),
-      );
+      final front = _foregroundExe();
+      final launcher = isLauncher(front);
+      final after = Duration(minutes: settings.screensaverMinutes);
+      final start = trigger.check(idle: idle, after: after, launcherInFront: launcher);
+      _status(dir, {
+        'time': now.toIso8601String(),
+        'idleSeconds': idle.inSeconds,
+        'afterSeconds': after.inSeconds,
+        'keyboardMouseIdleSeconds': _keyboardMouseIdle().inSeconds,
+        'controllerIdleSeconds': sincePad.inSeconds,
+        'front': front,
+        'launcher': launcher,
+        if (start) 'started': now.toIso8601String(),
+      });
       if (!start) continue;
       log('Idle for ${idle.inMinutes} min: starting trailers');
       try {
@@ -106,6 +125,40 @@ abstract final class IdleWatcher {
       }
       padActivity = DateTime.now(); // ended by input
       pads.changed();
+    }
+  }
+
+  static const statusFile = 'idle_status.json';
+
+  /// What the timer sees, for the settings screen (rewritten each check).
+  static void _status(Directory dir, Map<String, Object?> s) {
+    try {
+      final f = File('${dir.path}\\$statusFile');
+      if (s['started'] == null) {
+        // Keep the time it last started the trailers.
+        try {
+          final old = jsonDecode(f.readAsStringSync());
+          if (old is Map && old['started'] != null) s['started'] = old['started'];
+        } catch (_) {}
+      }
+      f.writeAsStringSync(jsonEncode(s));
+    } catch (_) {}
+  }
+
+  /// The timer's latest status, or null if it isn't running.
+  static Future<Map<String, Object?>?> status() async {
+    if (!isSupported) return null;
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}\\$statusFile');
+      if (!f.existsSync()) return null;
+      final m = jsonDecode(await f.readAsString());
+      if (m is! Map<String, Object?>) return null;
+      final t = DateTime.tryParse('${m['time']}');
+      if (t == null || DateTime.now().difference(t) > const Duration(seconds: 30)) return null;
+      return m;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -154,7 +207,7 @@ abstract final class IdleWatcher {
         int Function(int, int, Pointer<Utf16>, Pointer<Uint32>)
       >('QueryFullProcessImageNameW');
 
-  /// File name of the program whose window is in front, e.g. "winhanced.exe".
+  /// Full path of the program whose window is in front.
   static String? _foregroundExe() {
     final hwnd = _getForegroundWindow();
     if (hwnd == 0) return null;
@@ -168,8 +221,7 @@ abstract final class IdleWatcher {
       try {
         len.value = 1024;
         if (_queryImageName(h, 0, buf, len) == 0) return '?';
-        final path = buf.toDartString(length: len.value);
-        return path.substring(path.lastIndexOf('\\') + 1);
+        return buf.toDartString(length: len.value);
       } finally {
         _closeHandle(h);
       }

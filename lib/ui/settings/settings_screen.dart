@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_version.dart';
@@ -771,6 +773,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: _idleWatcher,
                     onChanged: _setIdleWatcher,
                   ),
+                  if (_idleWatcher) const _IdleStatus(),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 12,
@@ -1348,6 +1351,81 @@ class _AndroidScreensaverSectionState extends State<_AndroidScreensaverSection>
           style: theme.textTheme.bodySmall,
         ),
       ],
+    );
+  }
+}
+
+/// Live view of the Windows idle timer: how long it has seen no input, and
+/// whether the program in front counts as a launcher.
+class _IdleStatus extends StatefulWidget {
+  const _IdleStatus();
+
+  @override
+  State<_IdleStatus> createState() => _IdleStatusState();
+}
+
+class _IdleStatusState extends State<_IdleStatus> {
+  Map<String, Object?>? _s;
+  bool _loaded = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final s = await IdleWatcher.status();
+    if (mounted) {
+      setState(() {
+        _s = s;
+        _loaded = true;
+      });
+    }
+  }
+
+  static String _clock(Object? seconds) {
+    final t = seconds is int ? seconds : 0;
+    return '${t ~/ 60}:${(t % 60).toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = _s;
+    if (!_loaded) return const SizedBox.shrink();
+    if (s == null) {
+      return Row(
+        children: [
+          const Icon(Icons.warning_amber),
+          const SizedBox(width: 12),
+          const Expanded(child: Text('The idle timer isn\'t running.')),
+          TextButton(onPressed: IdleWatcher.enable, child: const Text('Start it')),
+        ],
+      );
+    }
+    final front = '${s['front'] ?? ''}';
+    final name = front.isEmpty ? 'nothing' : front.substring(front.lastIndexOf('\\') + 1);
+    final launcher = s['launcher'] == true;
+    final started = DateTime.tryParse('${s['started']}');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        'Idle timer running. No input for ${_clock(s['idleSeconds'])} '
+        '(starts at ${_clock(s['afterSeconds'])}; keyboard/mouse ${_clock(s['keyboardMouseIdleSeconds'])}, '
+        'controller ${_clock(s['controllerIdleSeconds'])}).\n'
+        'In front: $name — ${launcher ? 'OK, trailers may start over it' : 'treated as a game, so trailers wait'}.'
+        '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}',
+        style: theme.textTheme.bodySmall,
+      ),
     );
   }
 }

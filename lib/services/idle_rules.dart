@@ -41,10 +41,24 @@ const launcherPrograms = {
   'trailersaver.exe',
 };
 
-bool isLauncher(String? exeName) {
-  if (exeName == null || exeName.isEmpty) return true; // no window in front
-  final n = exeName.toLowerCase();
-  return n.contains('winhanced') || launcherPrograms.contains(n);
+/// Parts of a program's path that mark a launcher or the Xbox shell.
+const launcherPathParts = [
+  'winhanced',
+  r'\microsoft.gamingapp', // the Xbox app package (Xbox full screen experience)
+  r'\microsoft.xboxapp',
+  'playnite',
+  'armoury', // ASUS Armoury Crate (ROG Ally overlay)
+  'legion space',
+];
+
+/// [exe]: full path (or just the file name) of the program in front.
+bool isLauncher(String? exe) {
+  if (exe == null || exe.isEmpty) return true; // no window in front
+  final p = exe.toLowerCase().replaceAll('/', r'\');
+  if (p.contains(r'\xboxgames\')) return false; // Game Pass games live here
+  final name = p.substring(p.lastIndexOf(r'\') + 1);
+  if (launcherPrograms.contains(name)) return true;
+  return launcherPathParts.any(p.contains);
 }
 
 /// Decides when to start, once per idle period.

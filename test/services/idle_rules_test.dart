@@ -15,6 +15,15 @@ void main() {
     expect(isLauncher(null), isTrue);
     expect(isLauncher('eldenring.exe'), isFalse);
     expect(isLauncher('?'), isFalse);
+    expect(
+      isLauncher(
+        r'C:\Program Files\WindowsApps\Microsoft.GamingApp_2512.1.0_x64__8wekyb3d8bbwe\XboxPcAppFT.exe',
+      ),
+      isTrue,
+    );
+    expect(isLauncher(r'C:\XboxGames\Forza Horizon 5\Content\ForzaHorizon5.exe'), isFalse);
+    expect(isLauncher(r'C:\Users\me\AppData\Local\Programs\Winhanced\Winhanced.exe'), isTrue);
+    expect(isLauncher(r'C:\Games\Elden Ring\eldenring.exe'), isFalse);
   });
 
   test('starts once per idle period, only with a launcher in front', () {
