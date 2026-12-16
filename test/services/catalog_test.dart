@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trailersaver/core/library_source.dart';
 import 'package:trailersaver/core/models/install_state.dart';
+import 'package:trailersaver/core/models/launch_target.dart';
 import 'package:trailersaver/core/models/game.dart';
 import 'package:trailersaver/core/models/store.dart';
 import 'package:trailersaver/core/models/trailer.dart';
@@ -120,5 +121,27 @@ void main() {
       expect(c.entries, hasLength(2));
       expect(c.message, contains('installed'));
     });
+  });
+
+  test('systems switches and favourites-only filter games', () async {
+    Game s(String id, Store store) => Game(
+        sourceId: 'w', id: id, title: id, store: store, launch: const UriLaunch('x://'));
+    final games = [s('1', Store.steam), s('2', Store.playstation), s('3', Store.epic)];
+    final provider = FakeProvider({'1': [t1], '2': [t1], '3': [t1]}, (_) => const Ok([]));
+
+    final noPs = Catalog(
+        sources: [FakeSource(Ok(games))], providers: [provider], disabledStores: {Store.playstation});
+    await noPs.load();
+    expect(noPs.entries.map((e) => e.game.id).toSet(), {'1', '3'});
+
+    final favs = Catalog(
+        sources: [FakeSource(Ok(games))], providers: [provider], onlyKeys: {'epic:3'});
+    await favs.load();
+    expect(favs.entries.map((e) => e.game.id), ['3']);
+
+    final none = Catalog(sources: [FakeSource(Ok(games))], providers: [provider], onlyKeys: {});
+    await none.load();
+    expect(none.status, CatalogStatus.failed);
+    expect(none.message, contains('favourites'));
   });
 }

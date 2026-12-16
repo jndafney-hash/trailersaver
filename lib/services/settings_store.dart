@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/models/store.dart';
+
 class Settings {
   final String steamApiKey;
   final String steamId;
@@ -14,6 +16,16 @@ class Settings {
   /// Show games that aren't installed too (marked with a tag).
   final bool discoveryMode;
 
+  /// Stores switched off under "Systems". Stores not listed are on, so new
+  /// ones appear by default. PlayStation starts off (PS5 games can't start
+  /// from the PC; Ⓐ only opens Winhanced).
+  final Set<Store> disabledStores;
+
+  static const defaultDisabledStores = {Store.playstation};
+
+  /// Play only games starred as favourites.
+  final bool favoritesOnly;
+
   /// Stop trailers (black screen, monitor may sleep) after this many
   /// minutes. 0 = no limit.
   final int playMinutes;
@@ -26,9 +38,12 @@ class Settings {
     this.screensaverMinutes = 5,
     this.playMinutes = 0,
     this.discoveryMode = true,
+    this.disabledStores = defaultDisabledStores,
+    this.favoritesOnly = false,
   });
 
-  bool get isConfigured => steamApiKey.trim().isNotEmpty && steamId.trim().isNotEmpty;
+  /// Steam Web API details entered (only needed when Winhanced isn't used).
+  bool get hasSteamAccount => steamApiKey.trim().isNotEmpty && steamId.trim().isNotEmpty;
 
   Settings copyWith(
           {String? steamApiKey,
@@ -37,7 +52,9 @@ class Settings {
           double? volume,
           int? screensaverMinutes,
           int? playMinutes,
-          bool? discoveryMode}) =>
+          bool? discoveryMode,
+          Set<Store>? disabledStores,
+          bool? favoritesOnly}) =>
       Settings(
         steamApiKey: steamApiKey ?? this.steamApiKey,
         steamId: steamId ?? this.steamId,
@@ -46,6 +63,8 @@ class Settings {
         screensaverMinutes: screensaverMinutes ?? this.screensaverMinutes,
         playMinutes: playMinutes ?? this.playMinutes,
         discoveryMode: discoveryMode ?? this.discoveryMode,
+        disabledStores: disabledStores ?? this.disabledStores,
+        favoritesOnly: favoritesOnly ?? this.favoritesOnly,
       );
 }
 
@@ -58,6 +77,8 @@ class SettingsStore {
   static const _screensaverMinutes = 'screensaver.minutes';
   static const _playMinutes = 'player.playMinutes';
   static const _discoveryMode = 'library.discoveryMode';
+  static const _disabledStores = 'library.disabledStores';
+  static const _favoritesOnly = 'library.favoritesOnly';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -69,6 +90,9 @@ class SettingsStore {
       screensaverMinutes: p.getInt(_screensaverMinutes) ?? 5,
       playMinutes: p.getInt(_playMinutes) ?? 0,
       discoveryMode: p.getBool(_discoveryMode) ?? true,
+      disabledStores: p.getStringList(_disabledStores)?.map(Store.byName).nonNulls.toSet() ??
+          Settings.defaultDisabledStores,
+      favoritesOnly: p.getBool(_favoritesOnly) ?? false,
     );
   }
 
@@ -81,5 +105,7 @@ class SettingsStore {
     await p.setInt(_screensaverMinutes, s.screensaverMinutes);
     await p.setInt(_playMinutes, s.playMinutes);
     await p.setBool(_discoveryMode, s.discoveryMode);
+    await p.setStringList(_disabledStores, [for (final st in s.disabledStores) st.name]);
+    await p.setBool(_favoritesOnly, s.favoritesOnly);
   }
 }

@@ -36,11 +36,17 @@ class SteamStoreTrailerProvider implements TrailerProvider {
   @override
   bool supports(Game game) => game.store == Store.steam;
 
-  String _key(Game game) => 'app:${game.id}';
+  String _key(String appId) => 'app:$appId';
 
   @override
-  List<Trailer>? cached(Game game) {
-    final key = _key(game);
+  List<Trailer>? cached(Game game) => cachedForAppId(game.id);
+
+  @override
+  Future<Result<List<Trailer>>> trailersFor(Game game) => trailersForAppId(game.id);
+
+  /// Cache-only answer for a Steam app id; null if unknown or expired.
+  List<Trailer>? cachedForAppId(String appId) {
+    final key = _key(appId);
     final hit = cache.get(key, trailersMaxAge);
     if (hit is List && hit.isNotEmpty) return _decode(hit);
     final empty = cache.get(key, noTrailerMaxAge);
@@ -48,23 +54,23 @@ class SteamStoreTrailerProvider implements TrailerProvider {
     return null;
   }
 
-  @override
-  Future<Result<List<Trailer>>> trailersFor(Game game) async {
-    final hit = cached(game);
+  /// Trailers for a Steam app id: cache first, then the store API.
+  Future<Result<List<Trailer>>> trailersForAppId(String appId) async {
+    final hit = cachedForAppId(appId);
     if (hit != null) return Ok(hit);
 
     final uri = Uri.https('store.steampowered.com', '/api/appdetails',
-        {'appids': game.id, 'cc': countryCode, 'l': 'english'});
+        {'appids': appId, 'cc': countryCode, 'l': 'english'});
     final response =
         await fetcher.getJson(uri, limiter: limiter, forbiddenIsRateLimit: true);
     switch (response) {
       case Ok(:final value):
-        final trailers = parseAppDetails(game.id, value);
-        cache.put(_key(game), [for (final t in trailers) t.toJson()]);
+        final trailers = parseAppDetails(appId, value);
+        cache.put(_key(appId), [for (final t in trailers) t.toJson()]);
         return Ok(trailers);
       case Err(:final failure):
         // Offline: an old answer is better than none.
-        final stale = cache.getStale(_key(game));
+        final stale = cache.getStale(_key(appId));
         if (stale is List) return Ok(_decode(stale));
         return Err(failure);
     }

@@ -153,6 +153,9 @@ class SteamLibrarySource implements LibrarySource {
             ? LaunchUris.steamInstall(appId)
             : LaunchUris.steam(appId),
         installState: state,
+        action: state == InstallState.notInstalled
+            ? LaunchAction.install
+            : LaunchAction.play,
       );
 
   List<Game> _gamesFromCache(Object cached) => [

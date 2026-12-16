@@ -13,6 +13,7 @@ void main() {
     expect(PlayerInput.forKey(LogicalKeyboardKey.arrowUp), isNull);
     expect(PlayerInput.forKey(LogicalKeyboardKey.escape), PlayerCommand.exit);
     expect(PlayerInput.forKey(LogicalKeyboardKey.keyQ), PlayerCommand.exit);
+    expect(PlayerInput.forKey(LogicalKeyboardKey.keyF), PlayerCommand.favorite);
   });
 
   test('controller bindings', () {
@@ -23,6 +24,7 @@ void main() {
     expect(PlayerInput.forButton(GamepadButton.leftBumper), PlayerCommand.previous);
     expect(PlayerInput.forButton(GamepadButton.dpadUp), isNull);
     expect(PlayerInput.forButton(GamepadButton.leftTrigger), isNull);
+    expect(PlayerInput.forButton(GamepadButton.y), PlayerCommand.favorite);
     expect(PlayerInput.forButton(GamepadButton.b), PlayerCommand.exit);
     expect(PlayerInput.forButton(GamepadButton.start), PlayerCommand.exit);
   });

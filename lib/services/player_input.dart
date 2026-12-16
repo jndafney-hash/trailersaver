@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:gamepads/gamepads.dart';
 
 /// What the user asked the player to do, whatever device it came from.
-enum PlayerCommand { launch, next, previous, exit }
+enum PlayerCommand { launch, next, previous, favorite, exit }
 
 /// Keyboard and controller bindings for the player, in one place.
 ///
@@ -11,6 +11,7 @@ enum PlayerCommand { launch, next, previous, exit }
 /// | Enter, controller A                     | launch   |
 /// | Right arrow, D-pad right, right bumper  | next     |
 /// | Left arrow, D-pad left, left bumper     | previous |
+/// | F, controller Y                         | favorite |
 /// | D-pad up/down, sticks, triggers         | ignored  |
 /// | Any other key or controller button      | exit     |
 abstract final class PlayerInput {
@@ -28,6 +29,10 @@ abstract final class PlayerInput {
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.gameButtonLeft1,
   };
+  static final _favoriteKeys = {
+    LogicalKeyboardKey.keyF,
+    LogicalKeyboardKey.gameButtonY,
+  };
   static final _ignoredKeys = {
     LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.arrowDown,
@@ -38,6 +43,7 @@ abstract final class PlayerInput {
     if (_launchKeys.contains(key)) return PlayerCommand.launch;
     if (_nextKeys.contains(key)) return PlayerCommand.next;
     if (_previousKeys.contains(key)) return PlayerCommand.previous;
+    if (_favoriteKeys.contains(key)) return PlayerCommand.favorite;
     if (_ignoredKeys.contains(key)) return null;
     return PlayerCommand.exit;
   }
@@ -47,6 +53,7 @@ abstract final class PlayerInput {
         GamepadButton.a => PlayerCommand.launch,
         GamepadButton.dpadRight || GamepadButton.rightBumper => PlayerCommand.next,
         GamepadButton.dpadLeft || GamepadButton.leftBumper => PlayerCommand.previous,
+        GamepadButton.y => PlayerCommand.favorite,
         // Easy to brush by accident while picking the controller up.
         GamepadButton.dpadUp ||
         GamepadButton.dpadDown ||

@@ -7,10 +7,13 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../core/log.dart';
+import '../../core/models/game.dart';
+import '../../core/models/store.dart';
 import '../../core/models/trailer.dart';
 import '../../core/result.dart';
 import '../../platform/controller.dart';
 import '../../services/catalog.dart';
+import '../../services/favorites_store.dart';
 import '../../services/launcher.dart';
 import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
@@ -24,6 +27,7 @@ class PlayerScreen extends StatefulWidget {
   final Catalog catalog;
   final Settings settings;
   final Launcher launcher;
+  final FavoritesStore favorites;
 
   /// Called when the user wants out (key press / mouse move).
   final VoidCallback onExit;
@@ -36,6 +40,7 @@ class PlayerScreen extends StatefulWidget {
     required this.catalog,
     required this.settings,
     required this.launcher,
+    required this.favorites,
     required this.onExit,
     required this.onLaunched,
   });
@@ -78,6 +83,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _overlayTimer;
   bool _overlayVisible = false;
   String? _notice;
+  String? _toast;
+  Timer? _toastTimer;
   Offset? _mouseAnchor;
   bool _leaving = false;
 
@@ -217,7 +224,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (entry == null || _leaving || _inGrace) return;
     _leaving = true;
     await _player.pause();
-    final result = await widget.launcher.launch(entry.game.launch);
+    var result = await widget.launcher.launch(entry.game.launch);
+    final fallback = entry.game.fallbackLaunch;
+    if (result is Err && fallback != null) {
+      log('Launch failed (${result.failureOrNull}); trying $fallback');
+      result = await widget.launcher.launch(fallback);
+    }
     if (!mounted) return;
     switch (result) {
       case Ok():
@@ -237,6 +249,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _leaving = true;
     _player.stop();
     widget.onExit();
+  }
+
+  Future<void> _toggleFavorite() async {
+    final game = _current?.game;
+    if (game == null) return;
+    final added = await widget.favorites.toggle(game);
+    if (!mounted) return;
+    _toastTimer?.cancel();
+    setState(() => _toast = added ? '★  Added to favourites' : 'Removed from favourites');
+    _toastTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _toast = null);
+    });
   }
 
   bool get _inGrace => DateTime.now().difference(_startedAt) < _inputGrace;
@@ -271,6 +295,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (_current != null) _playNext();
       case PlayerCommand.previous:
         if (_current != null) _playPrevious();
+      case PlayerCommand.favorite:
+        _toggleFavorite();
       case PlayerCommand.exit:
         _exit();
     }
@@ -295,6 +321,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _stallTimer?.cancel();
     _overlayTimer?.cancel();
     _playLimitTimer?.cancel();
+    _toastTimer?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -327,13 +354,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 else
                   _Waiting(catalog: widget.catalog),
                 if (_current != null)
-                  _TitleOverlay(
-                    title: _current!.game.title,
-                    visible: _overlayVisible,
-                    notInstalled: _current!.game.isNotInstalled,
+                  _TitleOverlay(game: _current!.game, visible: _overlayVisible),
+                if (_current != null)
+                  _CornerTags(
+                    game: _current!.game,
+                    favorite: widget.favorites.contains(_current!.game.key),
                   ),
-                if (_current != null && _current!.game.isNotInstalled)
-                  const _NotInstalledTag(),
+                if (_toast != null) _Toast(text: _toast!),
                 if (_notice != null) _Notice(text: _notice!),
               ],
             ),
@@ -344,36 +371,89 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 }
 
-/// Small, always-visible corner tag on trailers of games that aren't
-/// installed (Discovery Mode).
-class _NotInstalledTag extends StatelessWidget {
-  const _NotInstalledTag();
+/// Small, always-visible tags in the top-right corner: favourite, PS5,
+/// not installed (Discovery Mode).
+class _CornerTags extends StatelessWidget {
+  final Game game;
+  final bool favorite;
+  const _CornerTags({required this.game, required this.favorite});
+
+  @override
+  Widget build(BuildContext context) {
+    final tags = <Widget>[
+      if (favorite) const _Tag(icon: Icons.star_rounded, text: 'Favourite', color: Colors.amber),
+      if (game.store == Store.playstation)
+        const _Tag(icon: Icons.sports_esports, text: 'PS5 · Remote Play', color: Colors.lightBlueAccent)
+      else if (game.isNotInstalled)
+        const _Tag(icon: Icons.download_rounded, text: 'Not installed', color: Colors.amber),
+    ];
+    if (tags.isEmpty) return const SizedBox.shrink();
+    return Positioned(
+      top: 32,
+      right: 32,
+      child: IgnorePointer(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (final t in tags) Padding(padding: const EdgeInsets.only(bottom: 8), child: t),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+  const _Tag({required this.icon, required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: 0.8,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color.withValues(alpha: 0.8)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 18),
+            const SizedBox(width: 6),
+            Text(text,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Toast extends StatelessWidget {
+  final String text;
+  const _Toast({required this.text});
 
   @override
   Widget build(BuildContext context) {
     return Positioned(
       top: 32,
-      right: 32,
+      left: 0,
+      right: 0,
       child: IgnorePointer(
-        child: Opacity(
-          opacity: 0.8,
+        child: Center(
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.amber.withValues(alpha: 0.8)),
+              color: Colors.black.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(24),
             ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.download_rounded, color: Colors.amber, size: 18),
-                SizedBox(width: 6),
-                Text('Not installed',
-                    style: TextStyle(
-                        color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500)),
-              ],
-            ),
+            child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 16)),
           ),
         ),
       ),
@@ -381,12 +461,18 @@ class _NotInstalledTag extends StatelessWidget {
   }
 }
 
+/// Game name, where it's from, and what Enter/Ⓐ will do. Fades after a
+/// few seconds, comes back when the trailer changes.
 class _TitleOverlay extends StatelessWidget {
-  final String title;
+  final Game game;
   final bool visible;
-  final bool notInstalled;
-  const _TitleOverlay(
-      {required this.title, required this.visible, this.notInstalled = false});
+  const _TitleOverlay({required this.game, required this.visible});
+
+  String get _hint => switch (game.action) {
+        LaunchAction.play => 'Enter / Ⓐ to play',
+        LaunchAction.install => 'Enter / Ⓐ to install',
+        LaunchAction.openInWinhanced => 'Enter / Ⓐ to open in Winhanced',
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -406,15 +492,23 @@ class _TitleOverlay extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title,
+              Text(game.title,
                   style: const TextStyle(
                       color: Colors.white, fontSize: 28, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              Text(
-                  notInstalled
-                      ? 'Enter / Ⓐ to install  ·  ◀ ▶ to browse'
-                      : 'Enter / Ⓐ to play  ·  ◀ ▶ to browse',
-                  style: TextStyle(color: Colors.white70, fontSize: 16)),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white38),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(game.systemLabel,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 14, letterSpacing: 0.5)),
+              ),
+              const SizedBox(height: 8),
+              Text('$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favourite',
+                  style: const TextStyle(color: Colors.white70, fontSize: 16)),
             ],
           ),
         ),

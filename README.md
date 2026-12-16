@@ -4,8 +4,10 @@ A screensaver that plays trailers of the games you own, in random order,
 fullscreen. See a game you fancy? Press **Enter**, **Ⓐ on your controller**
 (or click) and it starts.
 
-Currently supports **Steam** on **Windows**. Epic, GOG, Ubisoft, Battle.net
-(via Playnite), emulators (via ES-DE) and Android handhelds are planned.
+On **Windows** it reads your **Winhanced** library, so Steam, Epic, GOG,
+Amazon, Xbox, EA, Ubisoft, Battle.net, PlayStation (PS5) and emulated games
+all appear. Without Winhanced it uses your Steam account instead.
+Android handhelds are planned.
 
 ## Download and run (Windows)
 
@@ -20,7 +22,15 @@ Currently supports **Steam** on **Windows**. Epic, GOG, Ubisoft, Battle.net
 
 ## First-time setup
 
-You need two things from Steam:
+**If you use Winhanced:** nothing to set up. TrailerSaver finds your
+Winhanced library automatically (read-only; it never changes Winhanced) and
+you can press **Start**. Steam trailers need no account.
+
+Trailers come from the Steam store. Games from other stores are matched to
+the same game on Steam by name, so games that aren't sold on Steam have no
+trailer yet. Emulated games need downloaded videos (ES-DE), coming later.
+
+**Without Winhanced** you need two things from Steam:
 
 - **A Steam Web API key.** Get one at <https://steamcommunity.com/dev/apikey>
   (log in, type any domain name such as `localhost`, agree, and copy the key).
@@ -44,7 +54,19 @@ saved, so later starts are instant.
 | **Enter** or **left click** | **Ⓐ** | Launch the game whose trailer is playing |
 | **→** | **D-pad right** or **right bumper** | Skip to the next trailer |
 | **←** | **D-pad left** or **left bumper** | Go back to the previous trailer |
+| **F** | **Ⓨ** | Add / remove the game as a favourite |
 | Any other key, or move the mouse | **Ⓑ**, Start, or any other button | Stop |
+
+Each trailer shows the game's name and where it's from (Steam, Epic Games,
+Xbox, PS5, or the console for emulated games).
+
+**Favourites:** press Ⓨ (or F) to star the game on screen. Starred games are
+listed under *Favourites* in settings, and **Favourites only** plays just
+those.
+
+**Systems:** switch individual stores on or off in settings. PlayStation is
+off by default: PS5 games run on your console, so Enter/Ⓐ opens Winhanced
+where you can start Remote Play.
 
 D-pad up/down, the sticks and the triggers do nothing, so picking up the
 controller won't stop the screensaver. Xbox controllers and most others that

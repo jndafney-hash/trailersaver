@@ -7,6 +7,7 @@ import '../core/library_source.dart';
 import '../core/log.dart';
 import '../core/models/game.dart';
 import '../core/models/install_state.dart';
+import '../core/models/store.dart';
 import '../core/models/trailer.dart';
 import '../core/result.dart';
 import '../core/trailer_provider.dart';
@@ -36,10 +37,18 @@ class Catalog extends ChangeNotifier {
   /// state is unknown are kept, so nothing vanishes by mistake).
   final bool discoveryMode;
 
+  /// Stores the user switched off in settings ("Systems").
+  final Set<Store> disabledStores;
+
+  /// When set, only games whose [Game.key] is in here play.
+  final Set<String>? onlyKeys;
+
   Catalog(
       {required this.sources,
       required this.providers,
       this.discoveryMode = true,
+      this.disabledStores = const {},
+      this.onlyKeys,
       Random? random})
       : _random = random ?? Random();
 
@@ -75,6 +84,17 @@ class Catalog extends ChangeNotifier {
           problems.add('${source.displayName}: ${failure.message}');
       }
       if (_cancelled) return;
+    }
+    final only = onlyKeys;
+    if (only != null && games.isNotEmpty) {
+      games.removeWhere((g) => !only.contains(g.key));
+      if (games.isEmpty) {
+        problems.add('No favourites yet. Press Ⓨ (or F) during a trailer to add one.');
+      }
+    }
+    if (disabledStores.isNotEmpty && games.isNotEmpty) {
+      games.removeWhere((g) => disabledStores.contains(g.store));
+      if (games.isEmpty) problems.add('All systems with games are switched off in settings.');
     }
     if (!discoveryMode && games.isNotEmpty) {
       final known = games.where((g) => g.installState != InstallState.unknown);

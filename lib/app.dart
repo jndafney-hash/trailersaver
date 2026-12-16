@@ -6,13 +6,20 @@ import 'package:material_ui/material_ui.dart';
 import 'core/cache/json_cache.dart';
 import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
+import 'core/library_source.dart';
 import 'platform/steam_paths.dart';
+import 'platform/winhanced_paths.dart';
 import 'platform/window.dart';
 import 'services/catalog.dart';
+import 'services/fallback_library_source.dart';
+import 'services/favorites_store.dart';
 import 'services/launcher.dart';
 import 'services/settings_store.dart';
 import 'sources/steam/steam_library_source.dart';
 import 'sources/steam/steam_local_library.dart';
+import 'sources/winhanced/winhanced_db.dart';
+import 'sources/winhanced/winhanced_library_source.dart';
+import 'trailers/steam_store/steam_search_trailer_provider.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
 import 'ui/player/player_screen.dart';
 import 'ui/settings/settings_screen.dart';
@@ -21,30 +28,62 @@ import 'ui/settings/settings_screen.dart';
 class AppServices {
   final HttpFetcher fetcher;
   final SettingsStore settingsStore;
+  final FavoritesStore favorites;
   final Launcher launcher;
   final JsonCache steamLibraryCache;
   final JsonCache steamTrailerCache;
+  final JsonCache steamMatchCache;
 
   /// Shared by every Steam store request so the rate limit holds globally.
   final RateLimiter steamStoreLimiter;
 
-  AppServices._(this.fetcher, this.settingsStore, this.launcher,
-      this.steamLibraryCache, this.steamTrailerCache, this.steamStoreLimiter);
+  /// Winhanced's library.db, if Winhanced is installed here.
+  final String? winhancedDbPath;
 
-  static Future<AppServices> create(Directory cacheDir) async => AppServices._(
-        HttpFetcher(http.Client()),
-        SettingsStore(),
-        Launcher(),
-        await JsonCache.open(cacheDir, 'steam_library'),
-        await JsonCache.open(cacheDir, 'steam_trailers'),
-        RateLimiter(const Duration(milliseconds: 1600)),
-      );
+  AppServices._(
+      this.fetcher,
+      this.settingsStore,
+      this.favorites,
+      this.launcher,
+      this.steamLibraryCache,
+      this.steamTrailerCache,
+      this.steamMatchCache,
+      this.steamStoreLimiter,
+      this.winhancedDbPath);
 
-  /// Builds a catalog from every configured source. New sources are wired
-  /// in here (see CLAUDE.md).
-  Catalog buildCatalog(Settings settings) => Catalog(
-        discoveryMode: settings.discoveryMode,
-        sources: [
+  static Future<AppServices> create(Directory cacheDir) async {
+    final favorites = FavoritesStore();
+    await favorites.load();
+    return AppServices._(
+      HttpFetcher(http.Client()),
+      SettingsStore(),
+      favorites,
+      Launcher(),
+      await JsonCache.open(cacheDir, 'steam_library'),
+      await JsonCache.open(cacheDir, 'steam_trailers'),
+      await JsonCache.open(cacheDir, 'steam_title_matches'),
+      RateLimiter(const Duration(milliseconds: 1600)),
+      winhancedLibraryPath(),
+    );
+  }
+
+  bool get hasWinhanced {
+    final p = winhancedDbPath;
+    return p != null && WinhancedDb.exists(p);
+  }
+
+  WinhancedLibrarySource? get winhanced =>
+      hasWinhanced ? WinhancedLibrarySource(dbPath: winhancedDbPath!) : null;
+
+  /// Something to load games from: Winhanced, or a Steam account.
+  bool canStart(Settings s) => hasWinhanced || s.hasSteamAccount;
+
+  /// Library sources in order of preference: Winhanced (every store), then
+  /// the Steam Web API if Winhanced can't be read. New sources go here
+  /// (see CLAUDE.md).
+  LibrarySource librarySource(Settings settings) => FallbackLibrarySource([
+        ?winhanced,
+        if (settings.hasSteamAccount)
           SteamLibrarySource(
             local: SteamLocalLibrary(findSteamRoot: findSteamRoot),
             fetcher: fetcher,
@@ -52,24 +91,41 @@ class AppServices {
             apiKey: settings.steamApiKey,
             steamIdInput: settings.steamId,
           ),
-        ],
-        providers: [
-          SteamStoreTrailerProvider(
-            fetcher: fetcher,
-            cache: steamTrailerCache,
-            limiter: steamStoreLimiter,
-          ),
-        ],
-      );
+      ]);
+
+  Catalog buildCatalog(Settings settings) {
+    final steamStore = SteamStoreTrailerProvider(
+      fetcher: fetcher,
+      cache: steamTrailerCache,
+      limiter: steamStoreLimiter,
+    );
+    return Catalog(
+      discoveryMode: settings.discoveryMode,
+      disabledStores: settings.disabledStores,
+      onlyKeys: settings.favoritesOnly ? favorites.keys : null,
+      sources: [librarySource(settings)],
+      providers: [
+        steamStore,
+        SteamSearchTrailerProvider(
+          store: steamStore,
+          fetcher: fetcher,
+          cache: steamMatchCache,
+          limiter: steamStoreLimiter,
+        ),
+      ],
+    );
+  }
 
   Future<void> clearCaches() async {
     await steamLibraryCache.clear();
     await steamTrailerCache.clear();
+    await steamMatchCache.clear();
   }
 
   Future<void> flush() async {
     await steamLibraryCache.flush();
     await steamTrailerCache.flush();
+    await steamMatchCache.flush();
   }
 }
 
@@ -98,7 +154,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     super.initState();
     _s.settingsStore.load().then((settings) {
       setState(() => _settings = settings);
-      if (widget.screensaverMode && settings.isConfigured) _start(settings);
+      if (widget.screensaverMode && _s.canStart(settings)) _start(settings);
     });
   }
 
@@ -162,6 +218,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                   catalog: catalog,
                   settings: settings,
                   launcher: _s.launcher,
+                  favorites: _s.favorites,
                   onExit: _stop,
                   onLaunched: _quitAfterLaunch,
                 )
@@ -175,6 +232,9 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                     await _s.settingsStore.save(s);
                     _settings = s;
                   },
+                  winhancedFound: _s.hasWinhanced,
+                  storeCounts: () async => await _s.winhanced?.countByStore() ?? const {},
+                  favorites: _s.favorites,
                 ),
     );
   }

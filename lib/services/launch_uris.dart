@@ -29,6 +29,13 @@ abstract final class LaunchUris {
   static LaunchTarget battlenet(String productCode) =>
       UriLaunch('battlenet://$productCode');
 
+  /// Opens Winhanced itself (its registered link with no game in it).
+  static LaunchTarget winhanced() => const UriLaunch('winhanced://');
+
+  /// Starts a Microsoft Store / Xbox app (`shell:AppsFolder\<PFN>!App`).
+  static LaunchTarget windowsApp(String shellPath) =>
+      CommandLaunch('explorer.exe', [shellPath]);
+
   static LaunchTarget playnite(String playniteGameId) =>
       UriLaunch('playnite://playnite/start/$playniteGameId');
 }

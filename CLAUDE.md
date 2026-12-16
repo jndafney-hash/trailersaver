@@ -6,8 +6,26 @@ libraries fullscreen and launches the game whose trailer is on screen
 
 - **Targets:** Windows desktop first, Android handhelds later. Do not add
   Windows-only APIs outside `lib/platform/`.
-- **Status:** Milestone 2 (Steam only; controllers, trailer browsing, play
-  time limit, native Windows screensaver install).
+- **Status:** Winhanced milestone 1: Winhanced library source (all stores),
+  Steam-name-search trailers for non-Steam games, Systems switches,
+  favourites. Deferred (user has no ES-DE / Epic launcher): ES-DE gamelist
+  reader + emulator videos, Epic manifest reader.
+
+## Winhanced (research summary, Dec 2026, Winhanced 1.0.1.2)
+
+- No export/API/docs. Library = `%LOCALAPPDATA%\Winhanced\library.db`
+  (SQLite, table `games`). Opened `?mode=ro&immutable=1` only; select just
+  the columns in `WinhancedDb.wanted`, by name, if they exist.
+- Never open: `apisession.json`, `authrefreshstate.json`, `*Session.bin`,
+  `*-auth.json`, tokens; `GameLibraryCache.json` is a stale older format.
+- `source` values: Steam, Epic, GOG, Amazon, Xbox, EA, Ubisoft, BattleNet,
+  PlayStation, Emulators, Other, Apps (skip), XCloud (skip).
+- `is_owned` is only meaningful for Steam/Xbox; don't filter on it.
+- `media` is empty: Winhanced has no trailer URLs.
+- Launch: Steam `steam://rungameid`, Epic launcher URIs, Xbox
+  `shell:AppsFolder\...` (via explorer.exe), emulators = exe +
+  `launch_args`. PlayStation and uninstalled non-Steam games → open
+  `winhanced://` (format for opening a specific game is undocumented).
 
 ## Commands
 
