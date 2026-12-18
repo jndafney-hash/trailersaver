@@ -51,6 +51,7 @@ class AppWindow {
 
   /// Fullscreen (on [monitor] if given) or back to the normal window.
   static Future<void> setFullScreen(bool on, {Monitor? monitor}) async {
+    keepAwake(on);
     if (_isDesktop) {
       if (on) {
         _boundsBeforeFullScreen = await windowManager.getBounds();
@@ -68,7 +69,21 @@ class AppWindow {
       await SystemChrome.setEnabledSystemUIMode(
         on ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
       );
-      await AndroidBridge.keepScreenOn(on);
+    }
+  }
+
+  /// Keeps the screen on (and the PC awake) while trailers play; off lets
+  /// it dim and sleep as usual (settings, or the play-time limit).
+  static void keepAwake(bool on) {
+    if (Platform.isAndroid) {
+      AndroidBridge.keepScreenOn(on);
+    } else if (Platform.isWindows) {
+      try {
+        final set = DynamicLibrary.open('kernel32.dll')
+            .lookupFunction<Uint32 Function(Uint32), int Function(int)>('SetThreadExecutionState');
+        const continuous = 0x80000000, system = 0x1, display = 0x2;
+        set(on ? continuous | system | display : continuous);
+      } catch (_) {}
     }
   }
 

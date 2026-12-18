@@ -145,6 +145,25 @@ abstract final class IdleWatcher {
     } catch (_) {}
   }
 
+  /// When Windows turns the screen off by itself, in seconds: (plugged
+  /// in, on battery); 0 = never, null = unknown. If that comes before the
+  /// "Start after" time, the trailers can't be seen.
+  static Future<(int?, int?)> screenOffSeconds() async {
+    if (!isSupported) return (null, null);
+    try {
+      final r = await Process.run('powercfg', ['/q', 'SCHEME_CURRENT', 'SUB_VIDEO', 'VIDEOIDLE']);
+      final out = '${r.stdout}';
+      int? read(String kind) {
+        final m = RegExp('Current $kind Power Setting Index:\\s*0x([0-9a-fA-F]+)').firstMatch(out);
+        return m == null ? null : int.parse(m.group(1)!, radix: 16);
+      }
+
+      return (read('AC'), read('DC'));
+    } catch (_) {
+      return (null, null);
+    }
+  }
+
   /// The timer's latest status, or null if it isn't running.
   static Future<Map<String, Object?>?> status() async {
     if (!isSupported) return null;

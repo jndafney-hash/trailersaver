@@ -1365,14 +1365,18 @@ class _IdleStatus extends StatefulWidget {
 }
 
 class _IdleStatusState extends State<_IdleStatus> {
-  Map<String, Object?>? _s;
+    Map<String, Object?>? _s;
   bool _loaded = false;
   Timer? _timer;
+  (int?, int?) _screenOff = (null, null);
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    IdleWatcher.screenOffSeconds().then((v) {
+      if (mounted) setState(() => _screenOff = v);
+    });
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
   }
 
@@ -1415,7 +1419,17 @@ class _IdleStatusState extends State<_IdleStatus> {
     final front = '${s['front'] ?? ''}';
     final name = front.isEmpty ? 'nothing' : front.substring(front.lastIndexOf('\\') + 1);
     final launcher = s['launcher'] == true;
-    final started = DateTime.tryParse('${s['started']}');
+        final started = DateTime.tryParse('${s['started']}');
+    final after = s['afterSeconds'] is int ? s['afterSeconds'] as int : 0;
+    final (plugged, battery) = _screenOff;
+    String? tooSoon;
+    for (final (secs, power) in [(battery, 'on battery'), (plugged, 'plugged in')]) {
+      if (secs != null && secs > 0 && secs <= after) {
+        tooSoon ??= 'Windows turns the screen off after ${_clock(secs)} $power, before the '
+            'trailers would start at ${_clock(after)}. Choose a shorter "Start after", or a '
+            'longer "Turn off my screen after" in Windows Settings > System > Power.';
+      }
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
@@ -1423,7 +1437,8 @@ class _IdleStatusState extends State<_IdleStatus> {
         '(starts at ${_clock(s['afterSeconds'])}; keyboard/mouse ${_clock(s['keyboardMouseIdleSeconds'])}, '
         'controller ${_clock(s['controllerIdleSeconds'])}).\n'
         'In front: $name — ${launcher ? 'OK, trailers may start over it' : 'treated as a game, so trailers wait'}.'
-        '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}',
+                '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}'
+        '${tooSoon == null ? '' : '\n⚠ $tooSoon'}',
         style: theme.textTheme.bodySmall,
       ),
     );

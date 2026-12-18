@@ -11,8 +11,8 @@ import '../../core/models/game.dart';
 import '../../core/models/store.dart';
 import '../../core/models/trailer.dart';
 import '../../core/result.dart';
-import '../../platform/android_bridge.dart';
 import '../../platform/controller.dart';
+import '../../platform/window.dart';
 import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
 import '../../services/launcher.dart';
@@ -223,7 +223,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _onPlayLimit() {
     if (!mounted || _leaving) return;
     log('Play time limit reached; going dark');
-    AndroidBridge.keepScreenOn(false); // let a handheld's screen sleep
+    AppWindow.keepAwake(false); // let the screen sleep as usual
     _stallTimer?.cancel();
     _overlayTimer?.cancel();
     _generation++;
@@ -380,7 +380,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _onCommand(PlayerCommand command) {
-        // A controller button can arrive both as a key (Steam Input, Xbox mode,
+    // A controller button can arrive both as a key (Steam Input, Xbox mode,
     // Android) and as a controller event; act on it once.
     final now = DateTime.now();
     if (command == _lastCommand &&
