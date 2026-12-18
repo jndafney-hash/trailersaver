@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -54,40 +55,84 @@ void main() {
           onDownloadNow: (_) async {},
           updates: updates,
           onInstallUpdate: () async {},
-        onScreensChanged: (s) async => screens = s,
-        listMonitors: () async => const [
-          Monitor(id: 'D1', primary: true, bounds: Rect.fromLTWH(0, 0, 2560, 1440)),
-          Monitor(id: 'D2', primary: false, bounds: Rect.fromLTWH(2560, 0, 1920, 1080)),
-        ],
+          onScreensChanged: (s) async => screens = s,
+          listMonitors: () async => const [
+            Monitor(id: 'D1', primary: true, bounds: Rect.fromLTWH(0, 0, 2560, 1440)),
+            Monitor(id: 'D2', primary: false, bounds: Rect.fromLTWH(2560, 0, 1920, 1080)),
+          ],
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    Future<void> open(String category) async {
+      await tester.tap(find.text(category));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> back() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Update available (build 9)'), findsOneWidget);
+
+    await open('Library');
     expect(find.text('Using your Winhanced library'), findsOneWidget);
+    await back();
+    expect(find.text('Using your Winhanced library'), findsNothing);
+
+    await open('Systems');
     expect(find.text('Steam  (1838)'), findsOneWidget);
     expect(find.text('PlayStation (PS5)  (342)'), findsOneWidget);
-    expect(find.text('Favorites only'), findsOneWidget);
+    await tester.tap(find.text('Steam  (1838)'));
+    await tester.pumpAndSettle();
+    await back();
+    expect(find.text('2 switched off'), findsOneWidget, reason: 'PlayStation is off by default');
 
+    await open('Favorites');
+    expect(find.text('Favorites only'), findsOneWidget);
+    await back();
+
+    await open('Appearance');
     await tester.tap(find.byTooltip('Blue'));
     await tester.pump();
     expect(changed?.accentColor, 'blue');
-
     await tester.tap(find.text('Light'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(changed?.appearanceMode, 'light');
+    await back();
 
-    expect(find.text('Update available (build 9)'), findsOneWidget);
+    await open('Offline mode');
     expect(find.text('No trailers saved on this PC'), findsOneWidget);
     await tester.tap(find.text('All games'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(offline?.offlineMode, 'all');
-    expect(find.text('Storage limit'), findsOneWidget);
+    expect(find.text('Storage limit'), findsOneWidget, reason: 'the open page redraws');
+    await back();
 
+    await open('Screens');
     expect(find.text('Monitor 1 (main) · 2560 × 1440'), findsOneWidget);
     await tester.tap(find.text('Monitor 2 · 1920 × 1080'));
     await tester.pump();
     expect(screens?.monitors, ['D1', 'D2']);
+    await back();
+
+    // Keyboard / controller only: down to "Offline mode", open it, and the
+    // first thing focused there is "See all trailers".
+    bool focused(Finder f) => Focus.of(tester.element(f)).hasPrimaryFocus;
+    for (var i = 0; i < 20 && !focused(find.text('Offline mode')); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    expect(focused(find.text('Offline mode')), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(focused(find.text('See all trailers')), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('All trailers'), findsOneWidget);
+    expect(find.text('Search games'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

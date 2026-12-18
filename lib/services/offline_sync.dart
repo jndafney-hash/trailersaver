@@ -19,19 +19,46 @@ enum OfflineMode {
   static OfflineMode byName(String? name) => values.where((m) => m.name == name).firstOrNull ?? off;
 }
 
-enum OfflineItemState { saved, downloading, queued, failed }
+enum OfflineItemState {
+  saved,
+  downloading,
+  queued,
+  failed,
 
-/// One game's line on the offline trailers screen.
+  /// Not being downloaded: hidden, its trailer was deleted, or offline
+  /// mode doesn't want it (see [OfflineItem.reason]).
+  skipped,
+}
+
+/// One game's line on the trailers screen.
 class OfflineItem {
   final String key;
   final String title;
   final String system;
   final OfflineItemState state;
 
-  /// Why it couldn't be saved ([OfflineItemState.failed]).
+  /// Why it couldn't be saved ([OfflineItemState.failed]) or isn't being
+  /// saved ([OfflineItemState.skipped]).
   final String? reason;
 
-  const OfflineItem(this.key, this.title, this.system, this.state, {this.reason});
+  /// The user hid it: it never plays.
+  final bool hidden;
+
+  /// The user deleted its trailer: it isn't downloaded again.
+  final bool noDownload;
+
+  const OfflineItem(
+    this.key,
+    this.title,
+    this.system,
+    this.state, {
+    this.reason,
+    this.hidden = false,
+    this.noDownload = false,
+  });
+
+  /// Counts towards offline mode's progress.
+  bool get wanted => state != OfflineItemState.skipped;
 }
 
 /// Saves trailers for offline in the background, one at a time.
@@ -44,8 +71,18 @@ class OfflineSync extends ChangeNotifier {
   final OfflineStore store;
   final FavoritesStore favorites;
 
-  OfflineSync(this.store, this.favorites) {
-    favorites.addListener(_onFavoritesChanged);
+  /// Games the user hid (never played, so never saved).
+  final GameListStore hidden;
+
+  /// Games whose trailer the user deleted: not saved again until allowed.
+  final GameListStore noDownload;
+
+  OfflineSync(this.store, this.favorites, {GameListStore? hidden, GameListStore? noDownload})
+    : hidden = hidden ?? GameListStore.hidden(),
+      noDownload = noDownload ?? GameListStore.noDownload() {
+    favorites.addListener(_onListsChanged);
+    this.hidden.addListener(_onListsChanged);
+    this.noDownload.addListener(_onListsChanged);
   }
 
   OfflineMode mode = OfflineMode.off;
@@ -92,26 +129,60 @@ class OfflineSync extends ChangeNotifier {
     return (saved: saved, failed: failed, total: total);
   }
 
-  /// Every game offline mode knows about, for the offline trailers
-  /// screen: saved ones (even from earlier runs) and those found so far
-  /// that offline mode wants.
+  /// Every game known so far, for the trailers screen: saved ones (even
+  /// from earlier runs), every game with a trailer found this session,
+  /// and the hidden and "don't download" lists.
   List<OfflineItem> get items {
     final out = <String, OfflineItem>{};
+    OfflineItem item(
+      String key,
+      String title,
+      String system,
+      OfflineItemState state, {
+      String? reason,
+    }) => OfflineItem(
+      key,
+      title,
+      system,
+      state,
+      reason: reason,
+      hidden: hidden.contains(key),
+      noDownload: noDownload.contains(key),
+    );
     for (final t in store.items) {
-      out[t.key] = OfflineItem(t.key, t.title, t.system, OfflineItemState.saved);
+      out[t.key] = item(t.key, t.title, t.system, OfflineItemState.saved);
     }
     for (final e in _seen.values) {
       final key = e.game.key;
-      if (out.containsKey(key) || !wants(e.game)) continue;
-      final reason = _skipped[key];
-      final state = key == currentKey
-          ? OfflineItemState.downloading
-          : reason != null
-          ? OfflineItemState.failed
-          : OfflineItemState.queued;
-      out[key] = OfflineItem(key, e.game.title, e.game.systemLabel, state, reason: reason);
+      if (out.containsKey(key)) continue;
+      final failed = _skipped[key];
+      final notWanted = _whyNot(key);
+      final (state, reason) = key == currentKey
+          ? (OfflineItemState.downloading, null)
+          : notWanted != null
+          ? (OfflineItemState.skipped, notWanted)
+          : failed != null
+          ? (OfflineItemState.failed, failed)
+          : (OfflineItemState.queued, null);
+      out[key] = item(key, e.game.title, e.game.systemLabel, state, reason: reason);
+    }
+    for (final f in [...hidden.items, ...noDownload.items]) {
+      if (out.containsKey(f.key)) continue;
+      out[f.key] = item(f.key, f.title, f.system, OfflineItemState.skipped, reason: _whyNot(f.key));
     }
     return out.values.toList();
+  }
+
+  /// Why offline mode doesn't save this game, or null if it does.
+  String? _whyNot(String key) {
+    if (hidden.contains(key)) return 'Hidden, so it isn\'t downloaded';
+    if (noDownload.contains(key)) return 'Not downloading: you deleted its trailer';
+    return switch (mode) {
+      OfflineMode.off => 'Offline mode is off',
+      OfflineMode.favorites when !favorites.contains(key) =>
+        'Not a favorite (offline mode saves favorites only)',
+      _ => null,
+    };
   }
 
   /// The storage limit was reached.
@@ -142,11 +213,7 @@ class OfflineSync extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool wants(Game game) => switch (mode) {
-    OfflineMode.off => false,
-    OfflineMode.favorites => favorites.contains(game.key),
-    OfflineMode.all => true,
-  };
+  bool wants(Game game) => _whyNot(game.key) == null;
 
   /// Saves [entry]'s trailer later if offline mode wants it.
   void offer(PlayableEntry entry) {
@@ -169,8 +236,9 @@ class OfflineSync extends ChangeNotifier {
   }
 
   /// Offers every game [catalog] finds, now and as it finds more.
+  /// With offline mode off nothing is saved, but the games still show on
+  /// the trailers screen (to search, hide, ...).
   void watch(Catalog catalog) {
-    if (mode == OfflineMode.off) return;
     catalog.entries.toList().forEach(offer);
     // Catalogs close their stream when disposed; forget them then.
     late final StreamSubscription<PlayableEntry> sub;
@@ -193,13 +261,69 @@ class OfflineSync extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _onFavoritesChanged() {
-    if (mode != OfflineMode.favorites) return;
-    for (final key in favorites.keys) {
-      final entry = _seen[key];
-      if (entry != null) offer(entry);
+  /// Favorites, hidden or "don't download" changed: drop what isn't
+  /// wanted any more from the line, and line up what now is.
+  void _onListsChanged() {
+    _queue.removeWhere((e) {
+      final drop = !wants(e.game);
+      if (drop) _queued.remove(e.game.key);
+      return drop;
+    });
+    for (final entry in _seen.values.toList()) {
+      offer(entry);
     }
+    notifyListeners();
   }
+
+  ({String key, String title, String system}) _describe(String key) {
+    final t = store[key];
+    if (t != null) return (key: key, title: t.title, system: t.system);
+    final g = _seen[key]?.game;
+    if (g != null) return (key: key, title: g.title, system: g.systemLabel);
+    final f = [...hidden.items, ...noDownload.items].where((f) => f.key == key).firstOrNull;
+    return (key: key, title: f?.title ?? key, system: f?.system ?? '');
+  }
+
+  /// Tries again to save games whose download failed. Returns how many
+  /// were lined up again.
+  int retry(Iterable<String> keys) {
+    var n = 0;
+    for (final key in keys) {
+      if (_skipped.remove(key) == null) continue;
+      if (failedCount > 0) failedCount--;
+      final entry = _seen[key];
+      if (entry != null) {
+        full = false;
+        offer(entry);
+        n++;
+      }
+    }
+    notifyListeners();
+    return n;
+  }
+
+  /// Every failed game, tried again.
+  int retryFailed() => retry(_skipped.keys.toList());
+
+  /// Deletes the saved trailers of [keys] and stops them downloading again
+  /// (they still stream when online). Undo with [allowDownload].
+  Future<void> deleteTrailers(Iterable<String> keys) async {
+    final list = keys.toList();
+    await noDownload.addAll(list.map(_describe));
+    for (final key in list) {
+      await store.remove(key);
+    }
+    full = false;
+    notifyListeners();
+  }
+
+  Future<void> allowDownload(Iterable<String> keys) => noDownload.removeAll(keys);
+
+  /// Hidden games never play. Their saved trailer (if any) stays until
+  /// deleted separately.
+  Future<void> hide(Iterable<String> keys) => hidden.addAll(keys.map(_describe));
+
+  Future<void> unhide(Iterable<String> keys) => hidden.removeAll(keys);
 
   Future<void> _pump() async {
     if (_running) return;
@@ -224,6 +348,8 @@ class OfflineSync extends ChangeNotifier {
         switch (await _saveOne(entry)) {
           case SaveOutcome.saved:
             savedCount++;
+            // Deleted or hidden while it was downloading.
+            if (!wants(entry.game)) await store.remove(entry.game.key);
           case SaveOutcome.full:
             full = true;
           case SaveOutcome.unsupported:
@@ -297,7 +423,9 @@ class OfflineSync extends ChangeNotifier {
 
   @override
   void dispose() {
-    favorites.removeListener(_onFavoritesChanged);
+    favorites.removeListener(_onListsChanged);
+    hidden.removeListener(_onListsChanged);
+    noDownload.removeListener(_onListsChanged);
     for (final s in _subs) {
       s.cancel();
     }

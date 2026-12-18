@@ -197,6 +197,31 @@ class AppUpdater {
     return null;
   }
 
+  /// The last lines of the start and update logs in
+  /// %TEMP%\\TrailerSaver-update, plus where this copy runs from.
+  static String recentLog() {
+    final out = StringBuffer()
+      ..writeln('Running from: ${installDir.path}')
+      ..writeln(
+        'Home folder: ${AppHome.dir?.path ?? '?'}'
+        '${AppHome.runningFromHome ? ' (this is it)' : ' (NOT running from it)'}',
+      );
+    for (final name in ['start.log', 'update.log', 'update.log.seen']) {
+      final f = File('${_work.path}\\$name');
+      try {
+        if (!f.existsSync()) continue;
+        final lines = f.readAsLinesSync().where((l) => l.trim().isNotEmpty).toList();
+        out
+          ..writeln()
+          ..writeln('$name:');
+        for (final l in lines.skip(lines.length > 15 ? lines.length - 15 : 0)) {
+          out.writeln(l);
+        }
+      } catch (_) {}
+    }
+    return out.toString().trim();
+  }
+
   /// Opens the TrailerSaver folder in File Explorer.
   static Future<void> openFolder() async {
     if (isSupported) await Process.start('explorer.exe', [installDir.path]);

@@ -43,6 +43,9 @@ class Catalog extends ChangeNotifier {
   /// When set, only games whose [Game.key] is in here play.
   final Set<String>? onlyKeys;
 
+  /// Games the user hid ([Game.key]): never played.
+  final Set<String> excludedKeys;
+
     /// Battery saver: once there are enough trailers to keep shuffling,
   /// stop looking up more (saves network and battery; resumes next time).
   final bool Function()? holdLookups;
@@ -57,6 +60,7 @@ class Catalog extends ChangeNotifier {
     this.discoveryMode = true,
     this.disabledStores = const {},
     this.onlyKeys,
+    this.excludedKeys = const {},
     this.savedTrailer,
       this.holdLookups,
     Random? random,
@@ -101,6 +105,10 @@ class Catalog extends ChangeNotifier {
       if (games.isEmpty) {
         problems.add('No favorites yet. Press Ⓨ (or F) during a trailer to add one.');
       }
+    }
+    if (excludedKeys.isNotEmpty && games.isNotEmpty) {
+      games.removeWhere((g) => excludedKeys.contains(g.key));
+      if (games.isEmpty) problems.add('Every game is hidden. Unhide some in settings.');
     }
     if (disabledStores.isNotEmpty && games.isNotEmpty) {
       games.removeWhere((g) => disabledStores.contains(g.store));

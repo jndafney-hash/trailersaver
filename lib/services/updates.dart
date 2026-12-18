@@ -70,6 +70,7 @@ class Updates extends ChangeNotifier {
     this.locationProblem,
     this.lastResult,
     this.openFolder,
+    this.readLog,
     this.requireApk = false,
   });
 
@@ -86,6 +87,10 @@ class Updates extends ChangeNotifier {
   final (bool, String)? lastResult;
 
   final Future<void> Function()? openFolder;
+
+  /// Recent notes from starting and updating (where TrailerSaver ran from,
+  /// what the last update did), to find out why updates don't stick.
+  final String Function()? readLog;
 
   UpdateState state = UpdateState.idle;
   UpdateInfo? available;
