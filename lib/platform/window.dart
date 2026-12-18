@@ -33,6 +33,8 @@ class AppWindow {
           fullScreen: screensaver && !moveFirst,
           alwaysOnTop: screensaver,
           skipTaskbar: screensaver,
+          // No title bar over the trailers.
+          titleBarStyle: screensaver ? TitleBarStyle.hidden : TitleBarStyle.normal,
         ),
         () async {
           if (moveFirst) {
@@ -56,11 +58,13 @@ class AppWindow {
       if (on) {
         _boundsBeforeFullScreen = await windowManager.getBounds();
         if (monitor != null) await _moveTo(monitor);
+        await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
         await windowManager.setAlwaysOnTop(true);
         await windowManager.setFullScreen(true);
         await windowManager.focus();
       } else {
         await windowManager.setFullScreen(false);
+        await windowManager.setTitleBarStyle(TitleBarStyle.normal);
         await windowManager.setAlwaysOnTop(false);
         final before = _boundsBeforeFullScreen;
         if (before != null) await windowManager.setBounds(before);

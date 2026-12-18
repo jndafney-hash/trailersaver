@@ -287,6 +287,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       _s.offlineSync.configure(settings);
       _s.offlineSync.paused = () => AppServices.saving(_settings ?? settings);
       if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time
+      if (!widget.extraCopy) _checkForNewTrailers(settings);
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
         if (_s.canStart(settings)) _start(settings);
@@ -329,6 +330,17 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       if (_online) _s.offlineSync.watch(catalog);
     }
     catalog.load();
+  }
+
+  /// Each time TrailerSaver opens: look through the library and save the
+  /// trailers of games that are new (or not saved yet), in the background,
+  /// so they play instantly later. Follows the Offline mode setting.
+  Future<void> _checkForNewTrailers(Settings settings) async {
+    if (OfflineMode.byName(settings.offlineMode) == OfflineMode.off) return;
+    if (!_s.canStart(settings)) return;
+    if (!await _s.checkOnline()) return;
+    if (_s.offlineSync.busy) return;
+    _s.offlineSync.downloadNow(_s.buildOfflineCatalog(settings));
   }
 
   /// Settings changed under "Offline mode": apply them right away.

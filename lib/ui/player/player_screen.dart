@@ -84,6 +84,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// A clip that hasn't started after this long is skipped.
   static const _stallTimeout = Duration(seconds: 20);
 
+  /// A streamed trailer that hasn't started by then is skipped (a saved
+  /// one plays next); it gets saved in the background for next time.
+  static const _streamStallTimeout = Duration(seconds: 8);
+
   static const _overlayDuration = Duration(seconds: 6);
 
   late final Player _player;
@@ -278,6 +282,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// A random game from the shuffle bag and one of its working trailers.
   (PlayableEntry, Trailer)? _pickNew() {
+    // Saved trailers first: they start instantly. Streamed ones fill in
+    // once this round's saved ones have played.
+    final saved = _queue.nextWhere((e) => _isSaved(e));
+    if (saved != null) return (saved, saved.trailers.first);
     for (var tries = 0; tries <= _queue.length; tries++) {
       final entry = _queue.next();
       if (entry == null) return null;
@@ -303,7 +311,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _overlayTimer = Timer(_overlayDuration, () {
       if (mounted) setState(() => _overlayVisible = false);
     });
-    _stallTimer = Timer(_stallTimeout, () {
+    _stallTimer = Timer(_isSaved(entry) ? _stallTimeout : _streamStallTimeout, () {
       if (gen == _generation) {
         log('Trailer stalled, skipping: ${trailer.url}');
         _skipCurrent();

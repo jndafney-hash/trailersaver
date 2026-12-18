@@ -27,6 +27,20 @@ class ShuffleQueue<T> {
     _bag.remove(item);
   }
 
+  /// The next item this round that passes [test], or null if none is left
+  /// this round (the round isn't restarted for it).
+  T? nextWhere(bool Function(T) test) {
+    if (_bag.isEmpty && _all.isNotEmpty) {
+      _bag
+        ..addAll(_all)
+        ..shuffle(_random);
+    }
+    for (var i = _bag.length - 1; i >= 0; i--) {
+      if (test(_bag[i])) return _last = _bag.removeAt(i);
+    }
+    return null;
+  }
+
   /// The next item, or null when the queue is empty.
   T? next() {
     if (_all.isEmpty) return null;

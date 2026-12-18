@@ -144,6 +144,11 @@ trailer lookups pause. On a desktop PC "When unplugged" never kicks in.
 
 ## Offline mode
 
+Every time TrailerSaver opens it also checks your library for new games and
+saves their trailers in the background (Offline mode "Favorites" or "All
+games"). Saved trailers play first because they start instantly; a streamed
+trailer that hasn't started after 8 seconds is skipped.
+
 Normally trailers stream from Steam, so they need internet. **Offline mode**
 (in settings) keeps trailers on your PC so they also play without it:
 

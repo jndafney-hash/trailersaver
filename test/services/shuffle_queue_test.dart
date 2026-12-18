@@ -19,8 +19,7 @@ void main() {
     }
   });
 
-  test('items added mid-round are played in that round; removed ones never',
-      () {
+  test('items added mid-round are played in that round; removed ones never', () {
     final q = ShuffleQueue<String>(random: Random(2))..addAll(['a', 'b', 'c']);
     q.next();
     q.add('d');
@@ -35,5 +34,13 @@ void main() {
     expect(q.next(), isNull);
     q.add(7);
     expect([q.next(), q.next()], [7, 7]);
+  });
+
+  test('nextWhere takes matching items first, once per round', () {
+    final q = ShuffleQueue<int>(random: Random(1))..addAll([1, 2, 3, 4]);
+    final evens = [q.nextWhere((n) => n.isEven), q.nextWhere((n) => n.isEven)];
+    expect(evens..sort(), [2, 4]);
+    expect(q.nextWhere((n) => n.isEven), isNull); // none left this round
+    expect({q.next(), q.next()}, {1, 3});
   });
 }
