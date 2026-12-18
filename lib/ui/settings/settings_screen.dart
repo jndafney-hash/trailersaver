@@ -1533,7 +1533,7 @@ class _IdleStatusState extends State<_IdleStatus> {
 
   Future<void> _refresh() async {
     final s = await IdleWatcher.status();
-    final note = s == null ? await IdleWatcher.lastNote() : null;
+    final note = await IdleWatcher.lastNote();
     if (mounted) {
       setState(() {
         _s = s;
@@ -1564,7 +1564,9 @@ class _IdleStatusState extends State<_IdleStatus> {
               children: [
                 Text(_restarting ? 'Starting the idle timer…' : 'The idle timer isn\'t running.'),
                 Text(
-                  _note == null ? 'It has never started on this PC.' : 'Last thing it did: $_note',
+                  _note == null
+                      ? 'It has never started on this PC.'
+                      : 'Latest from the idle timer:\n$_note',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -1607,6 +1609,7 @@ class _IdleStatusState extends State<_IdleStatus> {
         'controller ${_clock(s['controllerIdleSeconds'])}).\n'
         'In front: $name — ${launcher ? 'OK, trailers may start over it' : 'treated as a game, so trailers wait'}.'
         '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}'
+        '${_note == null ? '' : '\nLatest from the idle timer:\n$_note'}'
         '${tooSoon == null ? '' : '\n⚠ $tooSoon'}',
         style: theme.textTheme.bodySmall,
       ),

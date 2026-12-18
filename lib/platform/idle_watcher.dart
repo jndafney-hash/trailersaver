@@ -71,15 +71,17 @@ abstract final class IdleWatcher {
     } catch (_) {}
   }
 
-  /// The timer's last note, for settings ("why isn't it running?").
+  /// The timer's last few notes, for settings ("why isn't it running?").
   static Future<String?> lastNote() async {
     if (!isSupported) return null;
     try {
       final dir = await getApplicationSupportDirectory();
       final f = File('${dir.path}\\$logFile');
       if (!f.existsSync()) return null;
-      final lines = (await f.readAsLines()).where((l) => l.trim().isNotEmpty);
-      return lines.isEmpty ? null : lines.last;
+      final lines = (await f.readAsLines()).where((l) => l.trim().isNotEmpty).toList();
+      if (lines.isEmpty) return null;
+      // The last few, newest last: e.g. window opened → closed: why → ended.
+      return lines.sublist(lines.length > 3 ? lines.length - 3 : 0).join('\n');
     } catch (_) {
       return null;
     }
