@@ -55,6 +55,9 @@ Future<void> main(List<String> args) async {
     monitorId: child ? launch.monitor : null,
     takeFocus: !child,
   );
+  if (launch.screensaver && !child && args.any((a) => a.toLowerCase().startsWith('/s'))) {
+    IdleWatcher.note('Trailers window opened');
+  }
 
   final services = await AppServices.create(
     await getApplicationSupportDirectory(),

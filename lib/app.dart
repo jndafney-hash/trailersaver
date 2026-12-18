@@ -85,6 +85,8 @@ class AppServices {
   static Future<AppServices> create(Directory cacheDir, {bool extraCopy = false}) async {
     final favorites = FavoritesStore();
     await favorites.load();
+    final hidden = FavoritesStore(prefsKey: FavoritesStore.hiddenKey);
+    await hidden.load();
     final client = http.Client();
     final fetcher = HttpFetcher(client);
     final offline = await OfflineStore.open(cacheDir, client, cleanup: !extraCopy);
@@ -101,7 +103,7 @@ class AppServices {
       RateLimiter(Duration(milliseconds: extraCopy ? 5000 : 1600)),
       winhancedLibraryPath(),
       offline,
-      OfflineSync(offline, favorites),
+      OfflineSync(offline, favorites, hidden),
       Updates(
         fetcher: fetcher,
         currentBuild: AppVersion.build,
@@ -421,6 +423,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               settings: settings,
               launcher: _s.launcher,
               favorites: _s.favorites,
+              hidden: _s.offlineSync.hidden,
               useController: !widget.extraCopy,
               lowPower: () => AppServices.saving(settings),
               offline: _s.offlineStore,

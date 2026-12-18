@@ -13,6 +13,7 @@ import '../../core/models/trailer.dart';
 import '../../core/result.dart';
 import '../../platform/controller.dart';
 import '../../platform/window.dart';
+import '../../platform/idle_watcher.dart';
 import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
 import '../../services/launcher.dart';
@@ -32,6 +33,9 @@ class PlayerScreen extends StatefulWidget {
   final Settings settings;
   final Launcher launcher;
   final FavoritesStore favorites;
+
+  /// Games marked "Don't play": skipped.
+  final FavoritesStore? hidden;
 
   /// Listen to game controllers. Off for extra-monitor copies, so one
   /// button press doesn't act on every screen at once.
@@ -60,6 +64,7 @@ class PlayerScreen extends StatefulWidget {
     required this.settings,
     required this.launcher,
     required this.favorites,
+    this.hidden,
     this.useController = true,
     this.lowPower = _never,
     required this.offline,
@@ -169,7 +174,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }),
     );
     widget.catalog.addListener(_onCatalogChanged);
-    if (widget.useController) _subs.add(ControllerInput.commands().listen(_onCommand));
+    if (widget.useController) {
+      _subs.add(ControllerInput.commands().listen((c) => _onCommand(c, from: 'controller')));
+    }
     final limit = widget.settings.playMinutes;
     if (limit > 0) {
       _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
@@ -218,7 +225,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       e.trailers.where((t) => t.isLocal).map((t) => t.url).firstOrNull;
 
   /// Offline, only games with a saved trailer can play.
-  bool _canPlay(PlayableEntry e) => _online || _isSaved(e);
+  bool _canPlay(PlayableEntry e) =>
+      !(widget.hidden?.contains(e.game.key) ?? false) && (_online || _isSaved(e));
 
   void _onCatalogChanged() {
     if (mounted && _current == null) setState(() {});
@@ -284,7 +292,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   (PlayableEntry, Trailer)? _pickNew() {
     // Saved trailers first: they start instantly. Streamed ones fill in
     // once this round's saved ones have played.
-    final saved = _queue.nextWhere((e) => _isSaved(e));
+    final saved = _queue.nextWhere((e) => _isSaved(e) && _canPlay(e));
     if (saved != null) return (saved, saved.trailers.first);
     for (var tries = 0; tries <= _queue.length; tries++) {
       final entry = _queue.next();
@@ -358,9 +366,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  void _exit() {
+  void _exit(String why) {
     if (_leaving || _inGrace) return;
     _leaving = true;
+    IdleWatcher.note('Trailers closed: $why');
     _player.stop();
     widget.onExit();
   }
@@ -382,12 +391,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent) {
       final command = PlayerInput.forKey(event.logicalKey);
-      if (command != null) _onCommand(command);
+      if (command != null) _onCommand(command, from: 'key ${event.logicalKey.keyLabel}');
     }
     return KeyEventResult.handled;
   }
 
-  void _onCommand(PlayerCommand command) {
+  void _onCommand(PlayerCommand command, {required String from}) {
     // A controller button can arrive both as a key (Steam Input, Xbox mode,
     // Android) and as a controller event; act on it once.
     final now = DateTime.now();
@@ -399,7 +408,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _lastCommandAt = now;
     if (_timedOut) {
       // Dark screen after the time limit: any input just wakes up and leaves.
-      _exit();
+      _exit('$from after the play time limit');
       return;
     }
     switch (command) {
@@ -412,7 +421,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       case PlayerCommand.favorite:
         _toggleFavorite();
       case PlayerCommand.exit:
-        _exit();
+        _exit(from);
     }
   }
 
@@ -422,7 +431,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     final anchor = _mouseAnchor ??= event.position;
-    if ((event.position - anchor).distance > _mouseThreshold) _exit();
+    if ((event.position - anchor).distance > _mouseThreshold) _exit('mouse moved');
   }
 
   @override
@@ -455,7 +464,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             onPointerMove: _onMouseMove,
             onPointerDown: (e) {
               if (e.kind == PointerDeviceKind.mouse) {
-                _timedOut ? _exit() : _launch();
+                _timedOut ? _exit('click after the play time limit') : _launch();
               }
             },
             child: Stack(

@@ -268,10 +268,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget heading(String text) => Padding(
-      padding: const EdgeInsets.only(top: 32, bottom: 8),
-      child: Text(text, style: theme.textTheme.titleLarge),
-    );
+    // Each heading starts a section that opens and closes (see _sectionize).
+    Widget heading(String text) => _Heading(text);
 
     return Scaffold(
       body: Center(
@@ -281,7 +279,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             constraints: const BoxConstraints(maxWidth: 600),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+              children: _sectionize([
                 Text('TrailerSaver', style: theme.textTheme.displaySmall),
                 const SizedBox(height: 8),
                 Text(
@@ -822,9 +820,97 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // ── Updates ──────────────────────────────────────────────
                 heading('Updates'),
                 _UpdatesSection(updates: widget.updates, onInstall: widget.onInstallUpdate),
-              ],
+              ]),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Marks where a settings section starts; [_sectionize] turns it and what
+/// follows (up to the next one) into a [_Section].
+class _Heading extends StatelessWidget {
+  final String title;
+  const _Heading(this.title);
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+List<Widget> _sectionize(List<Widget> children) {
+  final out = <Widget>[];
+  _Heading? heading;
+  var body = <Widget>[];
+  void flush() {
+    final h = heading;
+    if (h != null) out.add(_Section(key: ValueKey(h.title), title: h.title, children: body));
+  }
+
+  for (final w in children) {
+    if (w is _Heading) {
+      flush();
+      if (heading == null) out.add(const SizedBox(height: 16));
+      heading = w;
+      body = [];
+    } else if (heading == null) {
+      out.add(w);
+    } else {
+      body.add(w);
+    }
+  }
+  flush();
+  return out;
+}
+
+/// A settings category: a full-width header that opens and closes it
+/// (closed at first, so the screen stays short; remembered while the app
+/// runs).
+class _Section extends StatefulWidget {
+  final String title;
+  final List<Widget> children;
+
+  const _Section({super.key, required this.title, required this.children});
+
+  static final _open = <String>{};
+
+  @override
+  State<_Section> createState() => _SectionState();
+}
+
+class _SectionState extends State<_Section> {
+  bool get _isOpen => _Section._open.contains(widget.title);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ListTile(
+              title: Text(widget.title, style: theme.textTheme.titleLarge),
+              trailing: Icon(_isOpen ? Icons.expand_less : Icons.expand_more),
+              onTap: () => setState(
+                () => _isOpen
+                    ? _Section._open.remove(widget.title)
+                    : _Section._open.add(widget.title),
+              ),
+            ),
+            if (_isOpen)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: widget.children,
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -888,6 +974,15 @@ class _OfflineStatus extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                FilledButton.icon(
+                  icon: const Icon(Icons.list_alt),
+                  label: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Text('See all trailers'),
+                  ),
+                  onPressed: onOpen,
+                ),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     const Icon(Icons.sd_storage_outlined),
@@ -944,11 +1039,6 @@ class _OfflineStatus extends StatelessWidget {
                   spacing: 12,
                   runSpacing: 8,
                   children: [
-                    FilledButton.icon(
-                      icon: const Icon(Icons.list_alt),
-                      label: const Text('See all trailers'),
-                      onPressed: onOpen,
-                    ),
                     if (sync.busy)
                       OutlinedButton.icon(
                         icon: const Icon(Icons.stop),

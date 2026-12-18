@@ -19,7 +19,18 @@ enum OfflineMode {
   static OfflineMode byName(String? name) => values.where((m) => m.name == name).firstOrNull ?? off;
 }
 
-enum OfflineItemState { saved, downloading, queued, failed }
+enum OfflineItemState {
+  saved,
+  downloading,
+  queued,
+  failed,
+
+  /// Deleted by the user: won't download again until allowed.
+  deleted,
+
+  /// Offline mode doesn't want it (not a favorite, or marked "Don't play").
+  notSaving,
+}
 
 /// One game's line on the offline trailers screen.
 class OfflineItem {
@@ -31,7 +42,17 @@ class OfflineItem {
   /// Why it couldn't be saved ([OfflineItemState.failed]).
   final String? reason;
 
-  const OfflineItem(this.key, this.title, this.system, this.state, {this.reason});
+  /// Marked "Don't play".
+  final bool hidden;
+
+  const OfflineItem(
+    this.key,
+    this.title,
+    this.system,
+    this.state, {
+    this.reason,
+    this.hidden = false,
+  });
 }
 
 /// Saves trailers for offline in the background, one at a time.
@@ -44,7 +65,10 @@ class OfflineSync extends ChangeNotifier {
   final OfflineStore store;
   final FavoritesStore favorites;
 
-  OfflineSync(this.store, this.favorites) {
+  /// Games marked "Don't play": never downloaded.
+  final FavoritesStore hidden;
+
+  OfflineSync(this.store, this.favorites, this.hidden) {
     favorites.addListener(_onFavoritesChanged);
   }
 
@@ -55,6 +79,9 @@ class OfflineSync extends ChangeNotifier {
   int? maxBytes;
 
   final _queue = <PlayableEntry>[];
+
+  /// Deleted while downloading: give up on these.
+  final _cancelKeys = <String>{};
   final _queued = <String>{};
 
   /// Couldn't be saved this session (no saveable video, download failed),
@@ -92,26 +119,85 @@ class OfflineSync extends ChangeNotifier {
     return (saved: saved, failed: failed, total: total);
   }
 
-  /// Every game offline mode knows about, for the offline trailers
-  /// screen: saved ones (even from earlier runs) and those found so far
-  /// that offline mode wants.
+  /// Every game found so far plus every saved trailer (even from earlier
+  /// runs), for the offline trailers screen.
   List<OfflineItem> get items {
     final out = <String, OfflineItem>{};
     for (final t in store.items) {
-      out[t.key] = OfflineItem(t.key, t.title, t.system, OfflineItemState.saved);
+      out[t.key] = OfflineItem(
+        t.key,
+        t.title,
+        t.system,
+        OfflineItemState.saved,
+        hidden: hidden.contains(t.key),
+      );
     }
     for (final e in _seen.values) {
       final key = e.game.key;
-      if (out.containsKey(key) || !wants(e.game)) continue;
+      if (out.containsKey(key)) continue;
       final reason = _skipped[key];
-      final state = key == currentKey
+      final state = store.isDeleted(key)
+          ? OfflineItemState.deleted
+          : hidden.contains(key)
+          ? OfflineItemState.notSaving
+          : !wants(e.game)
+          ? OfflineItemState.notSaving
+          : key == currentKey
           ? OfflineItemState.downloading
           : reason != null
           ? OfflineItemState.failed
           : OfflineItemState.queued;
-      out[key] = OfflineItem(key, e.game.title, e.game.systemLabel, state, reason: reason);
+      out[key] = OfflineItem(
+        key,
+        e.game.title,
+        e.game.systemLabel,
+        state,
+        reason: reason,
+        hidden: hidden.contains(key),
+      );
     }
     return out.values.toList();
+  }
+
+  /// Deletes these games' trailers (and keeps them from downloading again).
+  Future<void> deleteGames(Set<String> keys) async {
+    _cancelKeys.addAll(keys); // abandons it if it is downloading now
+    _queue.removeWhere((e) => keys.contains(e.game.key));
+    _queued.removeAll(keys);
+    await store.deleteGames(keys);
+    notifyListeners();
+  }
+
+  /// Lets deleted games download again, and queues them.
+  Future<void> allowAgain(Set<String> keys) async {
+    await store.allowAgain(keys);
+    for (final k in keys) {
+      _skipped.remove(k);
+      final e = _seen[k];
+      if (e != null) offer(e);
+    }
+    notifyListeners();
+  }
+
+  /// Marks games "Don't play" (or plays them again). Hidden games aren't
+  /// downloaded; their saved trailers stay until deleted.
+  Future<void> setHidden(Iterable<OfflineItem> games, bool hide) async {
+    if (hide) {
+      await hidden.addAll([
+        for (final g in games)
+          Favorite(key: g.key, title: g.title, system: g.system, addedAt: DateTime.now()),
+      ]);
+      final keys = {for (final g in games) g.key};
+      _queue.removeWhere((e) => keys.contains(e.game.key));
+      _queued.removeAll(keys);
+    } else {
+      await hidden.removeAll(games.map((g) => g.key));
+      for (final g in games) {
+        final e = _seen[g.key];
+        if (e != null) offer(e);
+      }
+    }
+    notifyListeners();
   }
 
   /// The storage limit was reached.
@@ -142,11 +228,14 @@ class OfflineSync extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool wants(Game game) => switch (mode) {
-    OfflineMode.off => false,
-    OfflineMode.favorites => favorites.contains(game.key),
-    OfflineMode.all => true,
-  };
+  bool wants(Game game) =>
+      !hidden.contains(game.key) &&
+      !store.isDeleted(game.key) &&
+      switch (mode) {
+        OfflineMode.off => false,
+        OfflineMode.favorites => favorites.contains(game.key),
+        OfflineMode.all => true,
+      };
 
   /// Saves [entry]'s trailer later if offline mode wants it.
   void offer(PlayableEntry entry) {
@@ -223,7 +312,12 @@ class OfflineSync extends ChangeNotifier {
         notifyListeners();
         switch (await _saveOne(entry)) {
           case SaveOutcome.saved:
-            savedCount++;
+            if (store.isDeleted(entry.game.key)) {
+              // Deleted while it finished downloading.
+              await store.removeWhere((t) => t.key == entry.game.key);
+            } else {
+              savedCount++;
+            }
           case SaveOutcome.full:
             full = true;
           case SaveOutcome.unsupported:
@@ -256,7 +350,7 @@ class OfflineSync extends ChangeNotifier {
         trailer,
         hd: hd,
         maxTotalBytes: maxBytes,
-        cancelled: () => _stopped,
+        cancelled: () => _stopped || _cancelKeys.contains(entry.game.key),
       );
       if (outcome != SaveOutcome.unsupported) return outcome;
     }

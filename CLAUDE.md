@@ -185,6 +185,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - `ui/settings/offline_screen.dart` ("See all trailers"): progress plus
   every game grouped by platform (`Game.systemLabel`), state from
   `OfflineSync.items` (downloaded / downloading / waiting / failed + reason).
+  Search + check boxes → "Delete trailer" (`OfflineStore.deleteGames`, remembered
+  in `offline_deleted.json`, not downloaded again) and "Don't play" (hidden
+  list = `FavoritesStore(prefsKey: hiddenKey)`; player and downloads skip it).
+  Kept separate on purpose.
+- Settings sections are collapsible (`_sectionize` in settings_screen.dart:
+  each `heading()` starts a `_Section`).
+- Idle timer writes `idle_watcher.log` (app support); settings shows its last
+  line when the timer isn't running. The player notes why trailers closed.
 - `services/offline_sync.dart`: one download at a time, favorites first,
   fed by the player's catalog and "Download now". Storage limit = stop
   saving, never evict. Favorites mode prunes unstarred games.

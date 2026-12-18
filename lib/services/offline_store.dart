@@ -75,8 +75,11 @@ class OfflineStore extends ChangeNotifier {
 
   /// [cleanup]: remove leftovers of interrupted downloads. Off for extra
   /// monitor copies, which must not touch the main copy's downloads.
-  static Future<OfflineStore> open(Directory supportDir, http.Client client,
-      {bool cleanup = true}) async {
+  static Future<OfflineStore> open(
+    Directory supportDir,
+    http.Client client, {
+    bool cleanup = true,
+  }) async {
     final store = OfflineStore(
       Directory('${supportDir.path}${Platform.pathSeparator}offline_trailers'),
       client,
@@ -100,8 +103,47 @@ class OfflineStore extends ChangeNotifier {
     return t == null ? null : _join(root.path, t.folder, t.entry);
   }
 
+  /// Trailers the user deleted one by one: not downloaded again until
+  /// they say so. Kept next to the trailers folder (a full wipe clears it
+  /// too, see [wipe]).
+  final Set<String> _deleted = {};
+  File get _deletedFile => File(_join(root.parent.path, 'offline_deleted.json'));
+
+  bool isDeleted(String gameKey) => _deleted.contains(gameKey);
+
+  /// Deletes these games' saved trailers and keeps them from downloading
+  /// again.
+  Future<void> deleteGames(Set<String> gameKeys) async {
+    _deleted.addAll(gameKeys);
+    await _saveDeleted();
+    await removeWhere((t) => gameKeys.contains(t.key));
+    notifyListeners();
+  }
+
+  /// Lets deleted games download again.
+  Future<void> allowAgain(Set<String> gameKeys) async {
+    _deleted.removeAll(gameKeys);
+    await _saveDeleted();
+    notifyListeners();
+  }
+
+  Future<void> _saveDeleted() async {
+    try {
+      await _deletedFile.writeAsString(jsonEncode(_deleted.toList()));
+    } catch (e) {
+      log('Could not save the deleted trailers list', error: e);
+    }
+  }
+
   Future<void> _load({bool cleanup = true}) async {
     _index.clear();
+    try {
+      if (await _deletedFile.exists()) {
+        _deleted
+          ..clear()
+          ..addAll((jsonDecode(await _deletedFile.readAsString()) as List).whereType<String>());
+      }
+    } catch (_) {}
     try {
       if (await _indexFile.exists()) {
         final list = jsonDecode(await _indexFile.readAsString()) as List;
@@ -277,6 +319,8 @@ class OfflineStore extends ChangeNotifier {
   /// Deletes every saved trailer.
   Future<void> wipe() async {
     _index.clear();
+    _deleted.clear();
+    await _deleteQuietly(_deletedFile);
     await _deleteQuietly(root);
     notifyListeners();
   }

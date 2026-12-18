@@ -54,6 +54,11 @@ abstract final class IdleWatcher {
 
   /// Notes what the timer did (started, stopped and why, errors), so the
   /// settings screen can say why it isn't running. Kept short.
+  static Future<void> note(String line) async {
+    if (!isSupported) return;
+    await _note(line);
+  }
+
   static Future<void> _note(String line) async {
     log('Idle timer: $line');
     try {
@@ -180,8 +185,12 @@ abstract final class IdleWatcher {
         });
         if (!start) continue;
         await _note('Idle for ${idle.inMinutes} min: starting trailers');
+        final began = DateTime.now();
         final p = await Process.start(Platform.resolvedExecutable, ['/s']);
-        await p.exitCode;
+        final code = await p.exitCode;
+        await _note(
+          'Trailers ended after ${DateTime.now().difference(began).inSeconds} s (exit code $code)',
+        );
         padActivity = DateTime.now(); // ended by input
         pads.changed();
       } catch (e) {

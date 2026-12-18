@@ -12,14 +12,22 @@ class Favorite {
   final String system; // Game.systemLabel at the time
   final DateTime addedAt;
 
-  const Favorite(
-      {required this.key, required this.title, required this.system, required this.addedAt});
+  const Favorite({
+    required this.key,
+    required this.title,
+    required this.system,
+    required this.addedAt,
+  });
 
   factory Favorite.of(Game g, DateTime now) =>
       Favorite(key: g.key, title: g.title, system: g.systemLabel, addedAt: now);
 
-  Map<String, Object> toJson() =>
-      {'key': key, 'title': title, 'system': system, 'addedAt': addedAt.toIso8601String()};
+  Map<String, Object> toJson() => {
+    'key': key,
+    'title': title,
+    'system': system,
+    'addedAt': addedAt.toIso8601String(),
+  };
 
   static Favorite? fromJson(Object? j) {
     if (j is! Map || j['key'] is! String) return null;
@@ -32,9 +40,14 @@ class Favorite {
   }
 }
 
-/// Favorites, saved on this PC. Newest first.
+/// Favorites, saved on this PC. Newest first. The same kind of list (with
+/// [FavoritesStore.hiddenKey]) keeps the games marked "Don't play".
 class FavoritesStore extends ChangeNotifier {
-  static const _prefsKey = 'favorites.v1';
+  static const hiddenKey = 'hidden.v1';
+  final String _prefsKey;
+
+  // ignore: prefer_initializing_formals
+  FavoritesStore({String prefsKey = 'favorites.v1'}) : _prefsKey = prefsKey;
   final List<Favorite> _items = [];
 
   List<Favorite> get items => List.unmodifiable(_items);
@@ -64,6 +77,23 @@ class FavoritesStore extends ChangeNotifier {
     }
     await _save();
     return !now;
+  }
+
+  /// Adds games that aren't in the list yet (from the offline screen,
+  /// where only key, title and system are known).
+  Future<void> addAll(Iterable<Favorite> items) async {
+    await _reload();
+    for (final f in items) {
+      if (!contains(f.key)) _items.insert(0, f);
+    }
+    await _save();
+  }
+
+  Future<void> removeAll(Iterable<String> gameKeys) async {
+    await _reload();
+    final drop = gameKeys.toSet();
+    _items.removeWhere((f) => drop.contains(f.key));
+    await _save();
   }
 
   Future<void> remove(String gameKey) async {
