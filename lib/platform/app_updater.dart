@@ -6,6 +6,7 @@ import '../core/log.dart';
 import '../core/result.dart';
 import '../services/downloader.dart';
 import '../services/updates.dart';
+import 'app_home.dart';
 
 /// Windows self-update: download the new zip, then a small PowerShell
 /// script waits for TrailerSaver to close, copies the new files over the
@@ -62,6 +63,22 @@ class AppUpdater {
       if (!await _looksLikeZip(zip)) {
         return const Err(Failure(FailureKind.badResponse, 'The download was damaged. Try again.'));
       }
+      // Preferred: unpack with Windows' own tar and let the new version
+      // copy itself into place once this one has quit (see AppHome). No
+      // PowerShell needed, which some PCs block.
+      if (AppHome.runningFromHome) {
+        final staged = await _unpack(zip, Directory('${work.path}\\new'));
+        if (staged != null) {
+          await Process.start(
+            '${staged.path}\\trailersaver.exe',
+            const [],
+            mode: ProcessStartMode.detached,
+            environment: {AppHome.finishUpdateVar: '$pid', AppHome.handedOverVar: ''},
+          );
+          log('Update ${info.build} unpacked; new version will finish installing');
+          return const Ok(null);
+        }
+      }
       final script = File('${work.path}\\update.ps1');
       await script.writeAsString(_script);
       await Process.start('powershell.exe', [
@@ -89,6 +106,35 @@ class AppUpdater {
       log('Update failed', error: e);
       return Err(Failure(FailureKind.invalidInput, 'Update failed: $e'));
     }
+  }
+
+  /// Unzips [zip] into [dest] with tar.exe (built into Windows 10 and 11).
+  /// Returns the folder holding trailersaver.exe, or null if that failed.
+  static Future<Directory?> _unpack(File zip, Directory dest) async {
+    try {
+      if (await dest.exists()) await dest.delete(recursive: true);
+      await dest.create(recursive: true);
+      final r = await Process.run('tar', ['-xf', zip.path, '-C', dest.path]);
+      if (r.exitCode != 0) {
+        log('tar failed: ${r.stderr}');
+        return null;
+      }
+      if (File('${dest.path}\\trailersaver.exe').existsSync()) return dest;
+      for (final d in dest.listSync().whereType<Directory>()) {
+        if (File('${d.path}\\trailersaver.exe').existsSync()) return d;
+      }
+    } catch (e) {
+      log('Unpacking the update failed', error: e);
+    }
+    return null;
+  }
+
+  /// Notes the outcome where [lastResult] finds it on the next start.
+  static void writeResult(String line) {
+    try {
+      File('${_work.path}\\update.log')
+          .writeAsStringSync('${DateTime.now().toIso8601String()} $line\n', mode: FileMode.append);
+    } catch (_) {}
   }
 
   static Future<bool> _canWrite(Directory dir) async {

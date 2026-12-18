@@ -49,6 +49,12 @@ abstract final class AppHome {
   /// Set on a copy started by [handOver], so it never hands over again
   /// (no endless loop if something about the folder is unexpected).
   static const _handedOver = 'TRAILERSAVER_HANDED_OVER';
+  static const handedOverVar = _handedOver;
+
+  /// Set on an unpacked update started by the old version (its pid): the
+  /// new version waits for it to quit, then copies itself into the home
+  /// folder.
+  static const finishUpdateVar = 'TRAILERSAVER_FINISH_UPDATE';
 
   /// Notes for troubleshooting: %TEMP%\TrailerSaver-update\start.log.
   static void _note(String text) {
@@ -81,7 +87,7 @@ abstract final class AppHome {
       _noteBuild(home);
       return false;
     }
-    if (Platform.environment[_handedOver] != null) {
+    if ((Platform.environment[_handedOver] ?? '').isNotEmpty) {
       // Started by another copy yet not in the home folder: never pass it
       // on again, just open here.
       _note('Handed over but running from ${AppUpdater.installDir.path}; opening here');
@@ -106,7 +112,19 @@ abstract final class AppHome {
       // This copy is newer (or the first one): it becomes the home copy.
       // Copied right here (nothing else needed); if anything goes wrong,
       // this copy just opens where it is.
-      final copied = _copyInto(home);
+      final updating = (Platform.environment[finishUpdateVar] ?? '').isNotEmpty;
+      if (updating) _stopHomeCopies(home);
+      var copied = _copyInto(home);
+      // The old version (or the idle timer) may take a moment to let go.
+      for (var i = 0; updating && copied != null && i < 30; i++) {
+        sleep(const Duration(seconds: 1));
+        copied = _copyInto(home);
+      }
+      if (updating) {
+        AppUpdater.writeResult(
+          copied == null ? 'UPDATED to build ${AppVersion.build}' : 'FAILED: $copied',
+        );
+      }
       if (copied != null) {
         _note(
           'Could not copy build ${AppVersion.build} to ${home.path}: $copied; '
@@ -130,6 +148,14 @@ abstract final class AppHome {
       _note('Could not use ${home.path}: $e');
       return false;
     }
+  }
+
+  /// Asks TrailerSaver copies running from [home] to quit: the idle timer
+  /// stops when it sees this file (it restarts with the new version).
+  static void _stopHomeCopies(Directory home) {
+    try {
+      File(IdleWatcher.stopFilePath).writeAsStringSync('update');
+    } catch (_) {}
   }
 
   /// Copies this copy's whole folder into [home]. Null = done, else why not
@@ -176,7 +202,13 @@ abstract final class AppHome {
         await _shortcuts(exe);
         marker.writeAsStringSync('ok');
       }
-      if (settings.idleWatcher) await IdleWatcher.register();
+      if (settings.idleWatcher) {
+        await IdleWatcher.register();
+        // Not running (e.g. it stopped for an update): start it again.
+        if (await IdleWatcher.status() == null) {
+          await Process.start(exe, ['--watch'], mode: ProcessStartMode.detached);
+        }
+      }
       final scr = await WindowsScreensaver.currentPath();
       if (scr != null &&
           scr.toLowerCase().contains('trailersaver') &&

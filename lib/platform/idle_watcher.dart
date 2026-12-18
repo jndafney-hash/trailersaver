@@ -92,6 +92,14 @@ abstract final class IdleWatcher {
       if (now.difference(lastSettings) > const Duration(seconds: 10)) {
         settings = await store.load();
         lastSettings = now;
+        final stop = File(stopFilePath);
+        if (stop.existsSync()) {
+          try {
+            stop.deleteSync();
+          } catch (_) {}
+          log('Idle timer stopping for an update');
+          exit(0);
+        }
         if (!settings.idleWatcher) {
           log('Idle timer turned off');
           exit(0);
@@ -129,6 +137,11 @@ abstract final class IdleWatcher {
   }
 
   static const statusFile = 'idle_status.json';
+
+  /// Created by an update to make the running timer quit (it holds the
+  /// program files open).
+  static String get stopFilePath =>
+      '${Directory.systemTemp.path}\\TrailerSaver-update\\idle_watcher.stop';
 
   /// What the timer sees, for the settings screen (rewritten each check).
   static void _status(Directory dir, Map<String, Object?> s) {
