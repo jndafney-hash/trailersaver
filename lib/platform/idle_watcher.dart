@@ -33,6 +33,53 @@ abstract final class IdleWatcher {
     await Process.start(Platform.resolvedExecutable, ['--watch'], mode: ProcessStartMode.detached);
   }
 
+  /// "Start it": closes any idle timer that is stuck (holding the lock
+  /// but not checking), including ones left by older versions, then
+  /// starts a fresh one. Only used from settings, when no trailers play.
+  static Future<void> restart() async {
+    if (!isSupported) return;
+    final exe = Platform.resolvedExecutable;
+    final name = exe.substring(exe.lastIndexOf('\\') + 1);
+    await _note('Restart requested from settings');
+    try {
+      await Process.run('taskkill', [
+        '/F', '/FI', 'IMAGENAME eq $name', '/FI', 'PID ne $pid', //
+      ]);
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await enable();
+  }
+
+  static const logFile = 'idle_watcher.log';
+
+  /// Notes what the timer did (started, stopped and why, errors), so the
+  /// settings screen can say why it isn't running. Kept short.
+  static Future<void> _note(String line) async {
+    log('Idle timer: $line');
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}\\$logFile');
+      var lines = f.existsSync() ? await f.readAsLines() : <String>[];
+      if (lines.length > 200) lines = lines.sublist(lines.length - 100);
+      lines.add('${DateTime.now().toIso8601String().substring(0, 19)} $line');
+      await f.writeAsString('${lines.join('\n')}\n');
+    } catch (_) {}
+  }
+
+  /// The timer's last note, for settings ("why isn't it running?").
+  static Future<String?> lastNote() async {
+    if (!isSupported) return null;
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final f = File('${dir.path}\\$logFile');
+      if (!f.existsSync()) return null;
+      final lines = (await f.readAsLines()).where((l) => l.trim().isNotEmpty);
+      return lines.isEmpty ? null : lines.last;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Starts with Windows, from this copy's folder.
   static Future<void> register() async {
     if (!isSupported) return;
@@ -51,15 +98,22 @@ abstract final class IdleWatcher {
 
   /// The `--watch` mode: never returns while the setting is on.
   static Future<void> run() async {
+    await runZonedGuarded(_run, (e, st) {
+      _note('Error: $e');
+    });
+  }
+
+  static Future<void> _run() async {
     final dir = await getApplicationSupportDirectory();
     final RandomAccessFile lock;
     try {
       lock = await File('${dir.path}\\idle_watcher.lock').open(mode: FileMode.write);
       await lock.lock(FileLock.exclusive); // one watcher at a time
     } catch (_) {
+      await _note('Another idle timer is already running (pid $pid quits)');
       exit(0);
     }
-    log('Idle timer running');
+    await _note('Started (pid $pid)');
     final store = SettingsStore();
     var settings = await store.load();
     var lastSettings = DateTime.now();
@@ -89,50 +143,51 @@ abstract final class IdleWatcher {
     while (true) {
       await Future<void>.delayed(const Duration(seconds: 2));
       final now = DateTime.now();
-      if (now.difference(lastSettings) > const Duration(seconds: 10)) {
-        settings = await store.load();
-        lastSettings = now;
-        final stop = File(stopFilePath);
-        if (stop.existsSync()) {
-          try {
-            stop.deleteSync();
-          } catch (_) {}
-          log('Idle timer stopping for an update');
-          exit(0);
-        }
-        if (!settings.idleWatcher) {
-          log('Idle timer turned off');
-          exit(0);
-        }
-      }
-      if (pads.changed()) padActivity = now;
-      var idle = _keyboardMouseIdle();
-      final sincePad = now.difference(padActivity);
-      if (sincePad < idle) idle = sincePad;
-      final front = _foregroundExe();
-      final launcher = isLauncher(front);
-      final after = Duration(minutes: settings.screensaverMinutes);
-      final start = trigger.check(idle: idle, after: after, launcherInFront: launcher);
-      _status(dir, {
-        'time': now.toIso8601String(),
-        'idleSeconds': idle.inSeconds,
-        'afterSeconds': after.inSeconds,
-        'keyboardMouseIdleSeconds': _keyboardMouseIdle().inSeconds,
-        'controllerIdleSeconds': sincePad.inSeconds,
-        'front': front,
-        'launcher': launcher,
-        if (start) 'started': now.toIso8601String(),
-      });
-      if (!start) continue;
-      log('Idle for ${idle.inMinutes} min: starting trailers');
       try {
+        if (now.difference(lastSettings) > const Duration(seconds: 10)) {
+          settings = await store.load();
+          lastSettings = now;
+          final stop = File(stopFilePath);
+          if (stop.existsSync()) {
+            try {
+              stop.deleteSync();
+            } catch (_) {}
+            await _note('Stopped for an update');
+            exit(0);
+          }
+          if (!settings.idleWatcher) {
+            await _note('Stopped: turned off in settings');
+            exit(0);
+          }
+        }
+        if (pads.changed()) padActivity = now;
+        var idle = _keyboardMouseIdle();
+        final sincePad = now.difference(padActivity);
+        if (sincePad < idle) idle = sincePad;
+        final front = _foregroundExe();
+        final launcher = isLauncher(front);
+        final after = Duration(minutes: settings.screensaverMinutes);
+        final start = trigger.check(idle: idle, after: after, launcherInFront: launcher);
+        _status(dir, {
+          'time': now.toIso8601String(),
+          'idleSeconds': idle.inSeconds,
+          'afterSeconds': after.inSeconds,
+          'keyboardMouseIdleSeconds': _keyboardMouseIdle().inSeconds,
+          'controllerIdleSeconds': sincePad.inSeconds,
+          'front': front,
+          'launcher': launcher,
+          if (start) 'started': now.toIso8601String(),
+        });
+        if (!start) continue;
+        await _note('Idle for ${idle.inMinutes} min: starting trailers');
         final p = await Process.start(Platform.resolvedExecutable, ['/s']);
         await p.exitCode;
+        padActivity = DateTime.now(); // ended by input
+        pads.changed();
       } catch (e) {
-        log('Could not start trailers', error: e);
+        // One bad check must not stop the timer.
+        await _note('Error while checking: $e');
       }
-      padActivity = DateTime.now(); // ended by input
-      pads.changed();
     }
   }
 

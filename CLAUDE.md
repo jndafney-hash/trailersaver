@@ -182,6 +182,9 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   (`Trailer.hdFile`/`sdFile`) when Steam has them, else the HLS stream saved
   as local playlists + segments (`services/hls.dart`); DASH-only can't be
   saved. Interrupted downloads (`*.part`) are cleaned at start.
+- `ui/settings/offline_screen.dart` ("See all trailers"): progress plus
+  every game grouped by platform (`Game.systemLabel`), state from
+  `OfflineSync.items` (downloaded / downloading / waiting / failed + reason).
 - `services/offline_sync.dart`: one download at a time, favorites first,
   fed by the player's catalog and "Download now". Storage limit = stop
   saving, never evict. Favorites mode prunes unstarred games.

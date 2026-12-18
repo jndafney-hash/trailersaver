@@ -19,6 +19,21 @@ enum OfflineMode {
   static OfflineMode byName(String? name) => values.where((m) => m.name == name).firstOrNull ?? off;
 }
 
+enum OfflineItemState { saved, downloading, queued, failed }
+
+/// One game's line on the offline trailers screen.
+class OfflineItem {
+  final String key;
+  final String title;
+  final String system;
+  final OfflineItemState state;
+
+  /// Why it couldn't be saved ([OfflineItemState.failed]).
+  final String? reason;
+
+  const OfflineItem(this.key, this.title, this.system, this.state, {this.reason});
+}
+
 /// Saves trailers for offline in the background, one at a time.
 ///
 /// Games come from catalogs it [watch]es: the player's (so trailers save
@@ -42,8 +57,9 @@ class OfflineSync extends ChangeNotifier {
   final _queue = <PlayableEntry>[];
   final _queued = <String>{};
 
-  /// Couldn't be saved this session (no saveable video, download failed).
-  final _skipped = <String>{};
+  /// Couldn't be saved this session (no saveable video, download failed),
+  /// with the reason shown on the offline trailers screen.
+  final _skipped = <String, String>{};
 
   /// Every game with trailers seen so far, so a newly starred favorite can
   /// be saved right away.
@@ -55,6 +71,7 @@ class OfflineSync extends ChangeNotifier {
 
   /// Title being saved right now.
   String? current;
+  String? currentKey;
   int savedCount = 0;
   int failedCount = 0;
 
@@ -68,11 +85,33 @@ class OfflineSync extends ChangeNotifier {
       total++;
       if (store.has(e.game.key)) {
         saved++;
-      } else if (_skipped.contains(e.game.key)) {
+      } else if (_skipped.containsKey(e.game.key)) {
         failed++;
       }
     }
     return (saved: saved, failed: failed, total: total);
+  }
+
+  /// Every game offline mode knows about, for the offline trailers
+  /// screen: saved ones (even from earlier runs) and those found so far
+  /// that offline mode wants.
+  List<OfflineItem> get items {
+    final out = <String, OfflineItem>{};
+    for (final t in store.items) {
+      out[t.key] = OfflineItem(t.key, t.title, t.system, OfflineItemState.saved);
+    }
+    for (final e in _seen.values) {
+      final key = e.game.key;
+      if (out.containsKey(key) || !wants(e.game)) continue;
+      final reason = _skipped[key];
+      final state = key == currentKey
+          ? OfflineItemState.downloading
+          : reason != null
+          ? OfflineItemState.failed
+          : OfflineItemState.queued;
+      out[key] = OfflineItem(key, e.game.title, e.game.systemLabel, state, reason: reason);
+    }
+    return out.values.toList();
   }
 
   /// The storage limit was reached.
@@ -117,7 +156,7 @@ class OfflineSync extends ChangeNotifier {
         !wants(entry.game) ||
         store.has(key) ||
         _queued.contains(key) ||
-        _skipped.contains(key)) {
+        _skipped.containsKey(key)) {
       return;
     }
     _queued.add(key);
@@ -180,14 +219,18 @@ class OfflineSync extends ChangeNotifier {
         _queued.remove(entry.game.key);
         if (!wants(entry.game) || store.has(entry.game.key)) continue;
         current = entry.game.title;
+        currentKey = entry.game.key;
         notifyListeners();
         switch (await _saveOne(entry)) {
           case SaveOutcome.saved:
             savedCount++;
           case SaveOutcome.full:
             full = true;
-          case SaveOutcome.unsupported || SaveOutcome.failed:
-            _skipped.add(entry.game.key);
+          case SaveOutcome.unsupported:
+            _skipped[entry.game.key] = 'No trailer in a format that can be saved';
+            failedCount++;
+          case SaveOutcome.failed:
+            _skipped[entry.game.key] = 'Download failed. It will be tried again next time.';
             failedCount++;
           case SaveOutcome.cancelled:
             break;
@@ -195,6 +238,7 @@ class OfflineSync extends ChangeNotifier {
       }
     } finally {
       current = null;
+      currentKey = null;
       _running = false;
       _idle?.complete();
       _idle = null;

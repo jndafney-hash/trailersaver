@@ -16,6 +16,7 @@ import '../../services/offline_sync.dart';
 import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
+import 'offline_screen.dart';
 
 /// First-run and settings screen.
 class SettingsScreen extends StatefulWidget {
@@ -514,6 +515,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ? null
                       : () => widget.onDownloadNow(_current),
                   onWipe: _confirmWipe,
+                  onOpen: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => OfflineScreen(
+                        sync: widget.offlineSync,
+                        onDownloadNow: _offlineMode == OfflineMode.off
+                            ? null
+                            : () => widget.onDownloadNow(_current),
+                      ),
+                    ),
+                  ),
                 ),
 
                 // ── Steam account (optional) ─────────────────────────────
@@ -828,12 +840,14 @@ class _OfflineStatus extends StatelessWidget {
   final int? limitGb;
   final VoidCallback? onDownloadNow;
   final VoidCallback onWipe;
+  final VoidCallback onOpen;
 
   const _OfflineStatus({
     required this.sync,
     required this.limitGb,
     required this.onDownloadNow,
     required this.onWipe,
+    required this.onOpen,
   });
 
   @override
@@ -930,6 +944,11 @@ class _OfflineStatus extends StatelessWidget {
                   spacing: 12,
                   runSpacing: 8,
                   children: [
+                    FilledButton.icon(
+                      icon: const Icon(Icons.list_alt),
+                      label: const Text('See all trailers'),
+                      onPressed: onOpen,
+                    ),
                     if (sync.busy)
                       OutlinedButton.icon(
                         icon: const Icon(Icons.stop),
@@ -1401,6 +1420,8 @@ class _IdleStatus extends StatefulWidget {
 class _IdleStatusState extends State<_IdleStatus> {
   Map<String, Object?>? _s;
   bool _loaded = false;
+  String? _note;
+  bool _restarting = false;
   Timer? _timer;
   (int?, int?) _screenOff = (null, null);
 
@@ -1422,9 +1443,11 @@ class _IdleStatusState extends State<_IdleStatus> {
 
   Future<void> _refresh() async {
     final s = await IdleWatcher.status();
+    final note = s == null ? await IdleWatcher.lastNote() : null;
     if (mounted) {
       setState(() {
         _s = s;
+        _note = note;
         _loaded = true;
       });
     }
@@ -1445,8 +1468,29 @@ class _IdleStatusState extends State<_IdleStatus> {
         children: [
           const Icon(Icons.warning_amber),
           const SizedBox(width: 12),
-          const Expanded(child: Text('The idle timer isn\'t running.')),
-          TextButton(onPressed: IdleWatcher.enable, child: const Text('Start it')),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_restarting ? 'Starting the idle timer…' : 'The idle timer isn\'t running.'),
+                Text(
+                  _note == null ? 'It has never started on this PC.' : 'Last thing it did: $_note',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: _restarting
+                ? null
+                : () async {
+                    setState(() => _restarting = true);
+                    await IdleWatcher.restart();
+                    await Future<void>.delayed(const Duration(seconds: 6));
+                    if (mounted) setState(() => _restarting = false);
+                  },
+            child: const Text('Start it'),
+          ),
         ],
       );
     }
