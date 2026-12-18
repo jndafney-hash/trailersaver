@@ -58,9 +58,27 @@ class OfflineSync extends ChangeNotifier {
   int savedCount = 0;
   int failedCount = 0;
 
+  /// Progress for the settings screen, over the games found so far that
+  /// offline mode wants: how many have a saved trailer, how many couldn't
+  /// be saved, and how many there are in all.
+  ({int saved, int failed, int total}) get progress {
+    var saved = 0, failed = 0, total = 0;
+    for (final e in _seen.values) {
+      if (!wants(e.game)) continue;
+      total++;
+      if (store.has(e.game.key)) {
+        saved++;
+      } else if (_skipped.contains(e.game.key)) {
+        failed++;
+      }
+    }
+    return (saved: saved, failed: failed, total: total);
+  }
+
   /// The storage limit was reached.
   bool full = false;
-    /// Battery saver: hold downloads while this says so (checked before each).
+
+  /// Battery saver: hold downloads while this says so (checked before each).
   bool Function()? paused;
   Timer? _retry;
 
@@ -151,7 +169,7 @@ class OfflineSync extends ChangeNotifier {
     _idle = Completer<void>();
     notifyListeners();
     try {
-            while (_queue.isNotEmpty && !_stopped && !full) {
+      while (_queue.isNotEmpty && !_stopped && !full) {
         if (paused?.call() ?? false) {
           // Try again later (e.g. once plugged in).
           _retry?.cancel();
@@ -202,7 +220,7 @@ class OfflineSync extends ChangeNotifier {
   }
 
   /// Stops saving (the current download is abandoned).
-    void stop() {
+  void stop() {
     _stopped = true;
     _retry?.cancel();
     _queue.clear();

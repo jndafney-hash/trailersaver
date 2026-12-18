@@ -847,13 +847,20 @@ class _OfflineStatus extends StatelessWidget {
         final limit = limitGb;
         final limitBytes = limit == null || limit == 0 ? null : limit * 1000 * 1000 * 1000;
         final scanning = sync.scanning;
+        final progress = sync.progress;
+        final left = progress.total - progress.saved - progress.failed;
+        final looking =
+            scanning != null &&
+            (scanning.status == CatalogStatus.findingTrailers ||
+                scanning.status == CatalogStatus.loadingLibrary);
         final activity = [
           if (sync.current != null) 'Saving ${sync.current}…',
           if (sync.current == null &&
+              progress.total == 0 &&
               scanning != null &&
               (scanning.status == CatalogStatus.findingTrailers ||
                   scanning.status == CatalogStatus.loadingLibrary))
-            'Looking for trailers… ${scanning.checkedGames} of ${scanning.totalGames} games',
+            'Looking for trailers… ${_n(scanning.checkedGames)} of ${_n(scanning.totalGames)} games',
           if (sync.full)
             'Storage limit reached: new trailers aren\'t being saved. '
                 'Raise the limit or delete some.',
@@ -886,6 +893,33 @@ class _OfflineStatus extends StatelessWidget {
                 if (limitBytes != null) ...[
                   const SizedBox(height: 8),
                   LinearProgressIndicator(value: (used / limitBytes).clamp(0, 1)),
+                  const SizedBox(height: 2),
+                  Text('Storage used', style: theme.textTheme.labelSmall),
+                ],
+                if (progress.total > 0) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    'Trailers downloaded: ${_n(progress.saved)} of ${_n(progress.total)}'
+                    '${left > 0 ? ' · ${_n(left)} to go' : ' · all done'}'
+                    '${progress.failed > 0 ? ' · ${_n(progress.failed)} can\'t be saved' : ''}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      minHeight: 10,
+                      value: ((progress.saved + progress.failed) / progress.total).clamp(0, 1),
+                    ),
+                  ),
+                  if (looking) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Still checking your library (${_n(scanning.checkedGames)} of '
+                      '${_n(scanning.totalGames)} games), so the total may grow.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 ],
                 for (final line in activity) ...[
                   const SizedBox(height: 6),
@@ -1365,7 +1399,7 @@ class _IdleStatus extends StatefulWidget {
 }
 
 class _IdleStatusState extends State<_IdleStatus> {
-    Map<String, Object?>? _s;
+  Map<String, Object?>? _s;
   bool _loaded = false;
   Timer? _timer;
   (int?, int?) _screenOff = (null, null);
@@ -1419,13 +1453,14 @@ class _IdleStatusState extends State<_IdleStatus> {
     final front = '${s['front'] ?? ''}';
     final name = front.isEmpty ? 'nothing' : front.substring(front.lastIndexOf('\\') + 1);
     final launcher = s['launcher'] == true;
-        final started = DateTime.tryParse('${s['started']}');
+    final started = DateTime.tryParse('${s['started']}');
     final after = s['afterSeconds'] is int ? s['afterSeconds'] as int : 0;
     final (plugged, battery) = _screenOff;
     String? tooSoon;
     for (final (secs, power) in [(battery, 'on battery'), (plugged, 'plugged in')]) {
       if (secs != null && secs > 0 && secs <= after) {
-        tooSoon ??= 'Windows turns the screen off after ${_clock(secs)} $power, before the '
+        tooSoon ??=
+            'Windows turns the screen off after ${_clock(secs)} $power, before the '
             'trailers would start at ${_clock(after)}. Choose a shorter "Start after", or a '
             'longer "Turn off my screen after" in Windows Settings > System > Power.';
       }
@@ -1437,10 +1472,21 @@ class _IdleStatusState extends State<_IdleStatus> {
         '(starts at ${_clock(s['afterSeconds'])}; keyboard/mouse ${_clock(s['keyboardMouseIdleSeconds'])}, '
         'controller ${_clock(s['controllerIdleSeconds'])}).\n'
         'In front: $name — ${launcher ? 'OK, trailers may start over it' : 'treated as a game, so trailers wait'}.'
-                '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}'
+        '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}'
         '${tooSoon == null ? '' : '\n⚠ $tooSoon'}',
         style: theme.textTheme.bodySmall,
       ),
     );
   }
+}
+
+/// 2000 → "2,000".
+String _n(int n) {
+  final s = '$n';
+  final out = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
+    out.write(s[i]);
+  }
+  return out.toString();
 }
