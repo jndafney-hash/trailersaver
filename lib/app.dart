@@ -85,6 +85,10 @@ class AppServices {
   static Future<AppServices> create(Directory cacheDir, {bool extraCopy = false}) async {
     final favorites = FavoritesStore();
     await favorites.load();
+    final hidden = GameListStore.hidden();
+    final noDownload = GameListStore.noDownload();
+    await hidden.load();
+    await noDownload.load();
     final client = http.Client();
     final fetcher = HttpFetcher(client);
     final offline = await OfflineStore.open(cacheDir, client, cleanup: !extraCopy);
@@ -101,7 +105,7 @@ class AppServices {
       RateLimiter(Duration(milliseconds: extraCopy ? 5000 : 1600)),
       winhancedLibraryPath(),
       offline,
-      OfflineSync(offline, favorites),
+      OfflineSync(offline, favorites, hidden: hidden, noDownload: noDownload),
       Updates(
         fetcher: fetcher,
         currentBuild: AppVersion.build,
@@ -115,6 +119,7 @@ class AppServices {
         locationProblem: AppUpdater.locationProblem(),
         lastResult: extraCopy ? null : AppUpdater.lastResult(),
         openFolder: AppUpdater.isSupported ? AppUpdater.openFolder : null,
+        readLog: AppUpdater.isSupported ? AppUpdater.recentLog : null,
       ),
     );
   }
@@ -220,6 +225,7 @@ class AppServices {
       discoveryMode: settings.discoveryMode,
       disabledStores: settings.disabledStores,
       onlyKeys: settings.favoritesOnly ? favorites.keys : null,
+      excludedKeys: offlineSync.hidden.keys,
       savedTrailer: (g) => offlineStore[g.key]?.asTrailer,
       holdLookups: () => saving(settings),
       sources: [librarySource(settings)],

@@ -182,9 +182,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   (`Trailer.hdFile`/`sdFile`) when Steam has them, else the HLS stream saved
   as local playlists + segments (`services/hls.dart`); DASH-only can't be
   saved. Interrupted downloads (`*.part`) are cleaned at start.
-- `ui/settings/offline_screen.dart` ("See all trailers"): progress plus
-  every game grouped by platform (`Game.systemLabel`), state from
-  `OfflineSync.items` (downloaded / downloading / waiting / failed + reason).
+- `ui/settings/offline_screen.dart` ("All trailers"): progress plus
+  every known game grouped by platform (`Game.systemLabel`), state from
+  `OfflineSync.items` (downloaded / downloading / waiting / failed /
+  not downloading + reason). Search; per-game Retry on failed; checkboxes
+  + action bar (Ⓨ / Menu / Delete key opens the same actions as a list).
+  Separate actions: **Delete trailer** (file removed, game added to the
+  "don't download" list, still streams) and **Hide** (`GameListStore.hidden`,
+  Catalog `excludedKeys`: never plays; the saved file stays).
 - `services/offline_sync.dart`: one download at a time, favorites first,
   fed by the player's catalog and "Download now". Storage limit = stop
   saving, never evict. Favorites mode prunes unstarred games.
@@ -199,6 +204,10 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 
 ## Controller menus and monitors
 
+- Settings: the main page is Start + one tile per category; each opens a
+  `_SectionPage` (content built by the main state, which bumps `_changes`
+  on every setState so open pages redraw; Esc/Ⓑ goes back; the first item
+  gets focus). Ⓨ in menus = `MenuCommand.actions` (Menu key).
 - Settings: `ui/controller_navigation.dart` turns controller input
   (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
   hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's

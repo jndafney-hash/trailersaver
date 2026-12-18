@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:gamepads/gamepads.dart';
 
 /// What a controller does in menus (settings, dialogs).
-enum MenuCommand { up, down, left, right, activate, back, start }
+enum MenuCommand { up, down, left, right, activate, back, actions, start }
 
 /// Controller bindings for menus, in one place.
 ///
@@ -11,6 +11,7 @@ enum MenuCommand { up, down, left, right, activate, back, start }
 /// | D-pad, left stick         | move between items              |
 /// | A                         | press / toggle (like Enter)     |
 /// | B                         | back / close (like Esc)         |
+/// | Y                         | actions for the selection (like the Menu key) |
 /// | Start (☰)                 | start trailers                  |
 abstract final class MenuInput {
   static MenuCommand? forButton(GamepadButton button) => switch (button) {
@@ -20,6 +21,7 @@ abstract final class MenuInput {
         GamepadButton.dpadRight => MenuCommand.right,
         GamepadButton.a => MenuCommand.activate,
         GamepadButton.b => MenuCommand.back,
+        GamepadButton.y => MenuCommand.actions,
         GamepadButton.start => MenuCommand.start,
         _ => null,
       };
@@ -45,6 +47,7 @@ abstract final class MenuInput {
         MenuCommand.right => (PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
         MenuCommand.activate => (PhysicalKeyboardKey.enter, LogicalKeyboardKey.enter),
         MenuCommand.back => (PhysicalKeyboardKey.escape, LogicalKeyboardKey.escape),
+        MenuCommand.actions => (PhysicalKeyboardKey.contextMenu, LogicalKeyboardKey.contextMenu),
         MenuCommand.start => null,
       };
 }

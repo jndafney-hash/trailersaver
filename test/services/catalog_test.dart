@@ -169,6 +169,14 @@ void main() {
     await favs.load();
     expect(favs.entries.map((e) => e.game.id), ['3']);
 
+    final hidden = Catalog(
+      sources: [FakeSource(Ok(games))],
+      providers: [provider],
+      excludedKeys: {'epic:3'},
+    );
+    await hidden.load();
+    expect(hidden.entries.map((e) => e.game.id), isNot(contains('3')));
+
     final none = Catalog(sources: [FakeSource(Ok(games))], providers: [provider], onlyKeys: {});
     await none.load();
     expect(none.status, CatalogStatus.failed);
