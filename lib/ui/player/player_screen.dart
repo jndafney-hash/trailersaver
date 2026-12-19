@@ -101,6 +101,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _errorTimer;
   DateTime? _shownAt;
   bool _started = false;
+  int _logLines = 0; // player messages logged for this trailer
 
   static const _overlayDuration = Duration(seconds: 6);
 
@@ -143,7 +144,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _player = Player();
+    // Warnings too, so the playback log says why a video won't play.
+    _player = Player(configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn));
+    _subs.add(
+      _player.stream.log.listen((l) {
+        if (_logLines++ < 6) AppLog.note('  mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
+      }),
+    );
     final saving = widget.lowPower();
     // Battery saver: draw into a 720p picture instead of full size (less
     // GPU work every frame; trailers still fill the screen).
@@ -360,18 +367,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final saving = widget.lowPower();
     // Battery saver: the smaller file, or a lower-quality stream (~540p).
     _mpv('hls-bitrate', saving ? '2000000' : 'max');
-    final source = _isSaved(entry)
-        ? _savedPath(entry)!
-        : (saving ? trailer.sdFile : null) ?? trailer.url;
-    _currentSource = source;
     _started = false;
+    _logLines = 0;
     _shownAt = DateTime.now();
     _errorTimer?.cancel();
+    _open(entry, trailer, gen, saving);
+  }
+
+  Future<void> _open(PlayableEntry entry, Trailer trailer, int gen, bool saving) async {
+    final key = entry.game.key;
+    if (_isSaved(entry) && (widget.offline.pathFor(key)?.endsWith('.m3u8') ?? false)) {
+      // Older saves are many pieces: join them into one file first.
+      final ok = await widget.offline.makePlayable(key);
+      AppLog.note('  Joined saved pieces for ${entry.game.title}: ${ok ? 'done' : 'failed'}');
+      if (gen != _generation || !mounted) return;
+    }
+    final saved = _isSaved(entry);
+    final source = saved ? _savedPath(entry)! : (saving ? trailer.sdFile : null) ?? trailer.url;
+    _currentSource = source;
+    // Saved HLS trailers keep their sound in a separate file.
+    final audio = saved && widget.settings.soundOn ? widget.offline.audioPathFor(key) : null;
+    _mpv('audio-files', audio ?? '');
     AppLog.note(
       '${entry.game.title} [${entry.game.systemLabel}]: '
-      '${_isSaved(entry) ? 'saved file' : 'streaming'}',
+      '${saved ? 'saved file ${source.split(RegExp(r'[\\/]')).last}' : 'streaming'}',
     );
-    _player.open(Media(source));
+    await _player.open(Media(source));
   }
 
   void _skipCurrent() {

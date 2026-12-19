@@ -4,6 +4,7 @@ import 'package:gamepads/gamepads.dart';
 
 import '../core/log.dart';
 import '../services/menu_input.dart';
+import '../services/app_log.dart';
 import '../services/player_input.dart';
 
 /// Turns game controller button presses into [PlayerCommand]s.
@@ -17,6 +18,7 @@ class ControllerInput {
     final stick = <(String, GamepadAxis)>{};
     final controller = StreamController<PlayerCommand>();
     StreamSubscription<NormalizedGamepadEvent>? sub;
+    Timer? pendingExit;
     controller.onListen = () {
       try {
         sub = Gamepads.normalizedEvents.listen((event) {
@@ -39,7 +41,23 @@ class ControllerInput {
           if (event.value >= 0.5) {
             if (!pressed.add(id)) return; // still held: no auto-repeat
             final command = PlayerInput.forButton(button);
-            if (command != null) controller.add(command);
+            if (command == null) return;
+            if (command == PlayerCommand.exit) {
+              // Some setups (Xbox mode, Winhanced, Steam Input) report one
+              // press as two controllers with different buttons. Wait a
+              // moment: if the same press also means play/next/..., that wins.
+              AppLog.note('Controller button ${button.name} (${event.gamepadId}): stop?');
+              pendingExit?.cancel();
+              pendingExit = Timer(const Duration(milliseconds: 250), () {
+                if (!controller.isClosed) controller.add(PlayerCommand.exit);
+              });
+              return;
+            }
+            if (pendingExit?.isActive ?? false) {
+              AppLog.note('Controller button ${button.name}: ${command.name} wins over stop');
+              pendingExit?.cancel();
+            }
+            controller.add(command);
           } else {
             pressed.remove(id);
           }
@@ -49,7 +67,10 @@ class ControllerInput {
         log('Controller input unavailable', error: e);
       }
     };
-    controller.onCancel = () => sub?.cancel();
+    controller.onCancel = () {
+      pendingExit?.cancel();
+      sub?.cancel();
+    };
     return controller.stream;
   }
 

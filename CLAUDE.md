@@ -182,6 +182,10 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   (`Trailer.hdFile`/`sdFile`) when Steam has them, else the HLS stream saved
   as local playlists + segments (`services/hls.dart`); DASH-only can't be
   saved. Interrupted downloads (`*.part`) are cleaned at start.
+- Saved HLS is then **joined** into `video.mp4|ts` (+ `audio.*`,
+  `SavedTrailer.audio`): Windows libmpv silently failed to play local
+  playlists. Older saves are joined on first play (`makePlayable`); the
+  player passes the sound file via mpv `audio-files`.
 - `ui/settings/offline_screen.dart` ("See all trailers"): progress plus
   every game grouped by platform (`Game.systemLabel`), state from
   `OfflineSync.items` (downloaded / downloading / waiting / failed + reason).

@@ -58,7 +58,7 @@ void main() {
     expect(again['steam:1']!.title, 'Game 1');
   });
 
-  test('saves an HLS stream as local playlists and segments', () async {
+  test('saves an HLS stream as one joined video file', () async {
     files['https://cdn/m.m3u8'] =
         '''#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1280x720
@@ -75,11 +75,13 @@ v/720.m3u8
       await store.save(game('2'), const Trailer(url: 'https://cdn/m.m3u8'), hd: true),
       SaveOutcome.saved,
     );
+    // Joined into one plain video file; the pieces are gone.
     final path = store.pathFor('steam:2')!;
-    expect(path, endsWith('master.m3u8'));
-    final folder = File(path).parent;
-    expect(File('${folder.path}/video.m3u8').readAsStringSync(), contains('v0002.m4s'));
-    expect(File('${folder.path}/v0002.m4s').lengthSync(), 500);
+    expect(path, endsWith('video.mp4'));
+    expect(File(path).lengthSync(), 510);
+    expect(store['steam:2']!.bytes, 510);
+    expect(store.audioPathFor('steam:2'), isNull);
+    expect(File(path).parent.listSync().map((e) => e.uri.pathSegments.last), ['video.mp4']);
   });
 
   test('respects the storage limit, cleans up, and wipes', () async {
