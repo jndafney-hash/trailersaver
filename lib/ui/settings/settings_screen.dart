@@ -17,6 +17,7 @@ import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
 import 'offline_screen.dart';
+import '../../platform/winhanced_links.dart';
 import '../../services/app_log.dart';
 
 import 'package:flutter/services.dart';
@@ -263,11 +264,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _showLog(BuildContext context) async {
     final lines = await AppLog.tail(150);
     if (!context.mounted) return;
-    final text = lines.isEmpty ? 'Nothing logged yet.' : lines.join('\n');
+    await _showText(
+      context,
+      'Playback log',
+      lines.isEmpty ? 'Nothing logged yet.' : lines.join('\n'),
+    );
+  }
+
+  Future<void> _showText(BuildContext context, String title, String text) async {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Playback log'),
+        title: Text(title),
         content: SizedBox(
           width: 700,
           height: 500,
@@ -871,6 +879,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: const Text('Show playback log'),
                   onPressed: () => _showLog(context),
                 ),
+                if (WinhancedLinks.isSupported && widget.winhancedFound) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.link),
+                    label: const Text('Find Winhanced links'),
+                    onPressed: () async {
+                      _toast('Looking through Winhanced\'s program files…');
+                      final report = await WinhancedLinks.report();
+                      if (context.mounted) await _showText(context, 'Winhanced links', report);
+                    },
+                  ),
+                ],
 
                 // ── Updates ──────────────────────────────────────────────
                 heading('Updates'),

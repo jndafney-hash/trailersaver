@@ -325,6 +325,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     // Without internet, only trailers saved on this PC can play. Don't wait
     // long: right after the screen wakes, Wi-Fi can take a while.
     _online = await _s.checkOnline().timeout(const Duration(seconds: 3), onTimeout: () => false);
+    AppLog.note('Starting trailers (internet: ${_online ? 'yes' : 'no'})');
     final catalog = _s.buildCatalog(settings)..addListener(_onCatalogChanged);
     setState(() {
       _settings = settings;
