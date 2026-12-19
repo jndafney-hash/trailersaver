@@ -5,6 +5,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
+import 'core/app_version.dart';
+import 'services/app_log.dart';
 import 'platform/app_home.dart';
 import 'platform/extra_monitors.dart';
 import 'platform/idle_watcher.dart';
@@ -47,6 +49,11 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // Background idle timer (Windows): no window, no player.
   if (args.contains('--watch') && IdleWatcher.isSupported) return IdleWatcher.run();
+  AppLog.init(await getApplicationSupportDirectory());
+  AppLog.note(
+    'Started ${AppVersion.label}${launch.screensaver ? ' (screensaver)' : ''}'
+    '${launch.child ? ' on an extra monitor' : ''}',
+  );
   MediaKit.ensureInitialized();
   final child = launch.child && launch.monitor != null;
   if (child && launch.parent != null) ExtraMonitors.exitWhenParentGone(launch.parent!);

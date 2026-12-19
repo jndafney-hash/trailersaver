@@ -17,6 +17,9 @@ import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
 import 'offline_screen.dart';
+import '../../services/app_log.dart';
+
+import 'package:flutter/services.dart';
 
 /// First-run and settings screen.
 class SettingsScreen extends StatefulWidget {
@@ -255,6 +258,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final result = await WindowsScreensaver.disable();
     if (!mounted) return;
     _toast(result.isOk ? 'Windows screensaver turned off.' : result.failureOrNull!.message);
+  }
+
+  Future<void> _showLog(BuildContext context) async {
+    final lines = await AppLog.tail(150);
+    if (!context.mounted) return;
+    final text = lines.isEmpty ? 'Nothing logged yet.' : lines.join('\n');
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Playback log'),
+        content: SizedBox(
+          width: 700,
+          height: 500,
+          child: SingleChildScrollView(
+            reverse: true, // newest at the bottom, shown first
+            child: SelectableText(
+              text,
+              style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (context.mounted) Navigator.pop(context);
+              _toast('Copied. Paste it into your message.');
+            },
+            child: const Text('Copy'),
+          ),
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -815,6 +856,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     }
                   },
                   child: const Text('Refresh trailers (clear cache)'),
+                ),
+
+                // ── Troubleshooting ──────────────────────────────────────
+                heading('Troubleshooting'),
+                Text(
+                  'What TrailerSaver did lately: which trailers it tried, whether they '
+                  'played, and why any were skipped. Copy it to send it along with a problem.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.receipt_long),
+                  label: const Text('Show playback log'),
+                  onPressed: () => _showLog(context),
                 ),
 
                 // ── Updates ──────────────────────────────────────────────

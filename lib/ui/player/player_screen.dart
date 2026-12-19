@@ -14,6 +14,7 @@ import '../../core/result.dart';
 import '../../platform/controller.dart';
 import '../../platform/window.dart';
 import '../../platform/idle_watcher.dart';
+import '../../services/app_log.dart';
 import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
 import '../../services/launcher.dart';
@@ -91,7 +92,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// A streamed trailer that hasn't started by then is skipped (a saved
   /// one plays next); it gets saved in the background for next time.
-  static const _streamStallTimeout = Duration(seconds: 8);
+  static const _streamStallTimeout = Duration(seconds: 15);
+
+  /// After the player reports an error, how long to wait for the picture
+  /// before skipping. Many of its "errors" are harmless (e.g. hardware
+  /// decoding unavailable, so it decodes in software and plays on).
+  static const _errorGrace = Duration(seconds: 4);
+  Timer? _errorTimer;
+  DateTime? _shownAt;
+  bool _started = false;
 
   static const _overlayDuration = Duration(seconds: 6);
 
@@ -155,14 +164,37 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
     _subs.add(
       _player.stream.error.listen((error) {
-        log('Playback error for $_currentSource: $error');
-        if (_online && _currentSource == _currentTrailer?.url) _recheckOnline();
-        _skipCurrent();
+        AppLog.note('  Player reported: $error');
+        if (_errorTimer?.isActive ?? false) return;
+        final gen = _generation;
+        _errorTimer = Timer(_errorGrace, () {
+          if (gen != _generation || !mounted || _leaving) return;
+          if (_started && _player.state.playing) return; // harmless: it plays
+          AppLog.note('  Skipped: it did not start after that error');
+          if (_online && _currentSource == _currentTrailer?.url) _recheckOnline();
+          _skipCurrent();
+        });
+      }),
+    );
+    _subs.add(
+      _player.stream.width.listen((w) {
+        final h = _player.state.height;
+        if (w != null && w > 0) AppLog.note('  Picture size ${w}x${h ?? '?'}');
       }),
     );
     _subs.add(
       _player.stream.position.listen((pos) {
-        if (pos > Duration.zero) _stallTimer?.cancel();
+        if (pos > Duration.zero) {
+          _stallTimer?.cancel();
+          if (!_started) {
+            _started = true;
+            final at = _shownAt;
+            AppLog.note(
+              '  Playing'
+              '${at == null ? '' : ' (started in ${DateTime.now().difference(at).inMilliseconds / 1000} s)'}',
+            );
+          }
+        }
       }),
     );
 
@@ -321,7 +353,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
     _stallTimer = Timer(_isSaved(entry) ? _stallTimeout : _streamStallTimeout, () {
       if (gen == _generation) {
-        log('Trailer stalled, skipping: ${trailer.url}');
+        AppLog.note('  Skipped: no picture after ${_isSaved(entry) ? 20 : 15} s');
         _skipCurrent();
       }
     });
@@ -332,6 +364,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ? _savedPath(entry)!
         : (saving ? trailer.sdFile : null) ?? trailer.url;
     _currentSource = source;
+    _started = false;
+    _shownAt = DateTime.now();
+    _errorTimer?.cancel();
+    AppLog.note(
+      '${entry.game.title} [${entry.game.systemLabel}]: '
+      '${_isSaved(entry) ? 'saved file' : 'streaming'}',
+    );
     _player.open(Media(source));
   }
 
@@ -343,14 +382,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _launch() async {
     final entry = _current;
-    if (entry == null || _leaving || _inGrace) return;
+    if (entry == null || _leaving || _inGrace) {
+      AppLog.note(
+        'Play pressed but ignored (${entry == null
+            ? 'no game on screen'
+            : _leaving
+            ? 'already leaving'
+            : 'first 1.5 s'})',
+      );
+      return;
+    }
     _leaving = true;
     await _player.pause();
+    AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
     var result = await widget.launcher.launch(entry.game.launch);
+    AppLog.note('  Launch ${result is Ok ? 'sent' : 'failed: ${result.failureOrNull}'}');
     final fallback = entry.game.fallbackLaunch;
     if (result is Err && fallback != null) {
       log('Launch failed (${result.failureOrNull}); trying $fallback');
       result = await widget.launcher.launch(fallback);
+      AppLog.note(
+        '  Fallback $fallback: ${result is Ok ? 'sent' : 'failed: ${result.failureOrNull}'}',
+      );
     }
     if (!mounted) return;
     switch (result) {
@@ -370,6 +423,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_leaving || _inGrace) return;
     _leaving = true;
     IdleWatcher.note('Trailers closed: $why');
+    AppLog.note('Closed: $why');
     _player.stop();
     widget.onExit();
   }
@@ -436,6 +490,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _errorTimer?.cancel();
     widget.catalog.removeListener(_onCatalogChanged);
     for (final s in _subs) {
       s.cancel();

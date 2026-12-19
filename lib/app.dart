@@ -289,7 +289,8 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       _s.offlineSync.configure(settings);
       _s.offlineSync.paused = () => AppServices.saving(_settings ?? settings);
       if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time
-      if (!widget.extraCopy) _checkForNewTrailers(settings);
+      // Not as a screensaver: the trailers playing need the bandwidth.
+      if (!widget.extraCopy && !widget.screensaverMode) _checkForNewTrailers(settings);
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
         if (_s.canStart(settings)) _start(settings);

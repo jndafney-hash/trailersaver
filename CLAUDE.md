@@ -254,5 +254,10 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - "Use as my screensaver" (`platform/windows_screensaver.dart`) writes
   `HKCU\Control Panel\Desktop\SCRNSAVE.EXE` (8.3 path) and calls
   `SystemParametersInfo` for timeout/active so it applies without sign-out.
-- A clip that fails to load/play is skipped immediately (and its URL
-  marked bad for the session); never stall on a black screen.
+- A clip that fails to load/play is skipped (and its URL marked bad for the
+  session); never stall on a black screen. media_kit's error stream also
+  carries harmless mpv messages (e.g. `vd` hwdec fallback), so an error only
+  skips if no picture follows within 4 s.
+- `services/app_log.dart`: `trailersaver.log` in app support (what played,
+  errors, skips, launches); Settings → Troubleshooting → "Show playback log"
+  with Copy. Use it to diagnose problems on the user's machine.
