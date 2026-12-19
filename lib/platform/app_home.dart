@@ -85,6 +85,7 @@ abstract final class AppHome {
     if (home == null) return false;
     if (runningFromHome) {
       _noteBuild(home);
+      _cleanOldFiles(home);
       return false;
     }
     if ((Platform.environment[_handedOver] ?? '').isNotEmpty) {
@@ -172,7 +173,7 @@ abstract final class AppHome {
           Directory(dest).createSync(recursive: true);
         } else if (e is File) {
           File(dest).parent.createSync(recursive: true);
-          e.copySync(dest);
+          _replaceFile(e, dest);
         }
       }
       if (!File('${home.path}\\trailersaver.exe').existsSync()) return 'trailersaver.exe missing';
@@ -180,6 +181,37 @@ abstract final class AppHome {
     } catch (e) {
       return '$e';
     }
+  }
+
+  /// Puts [from] at [dest]. Windows won't copy over an existing file, and
+  /// a file in use (a running copy's DLLs) can't be deleted, but it can be
+  /// renamed: so copy beside it, move the old one aside, then swap.
+  static void _replaceFile(File from, String dest) {
+    final fresh = File('$dest.new');
+    if (fresh.existsSync()) fresh.deleteSync();
+    from.copySync(fresh.path);
+    final old = File(dest);
+    if (old.existsSync()) {
+      try {
+        old.deleteSync();
+      } catch (_) {
+        old.renameSync('$dest.old-${DateTime.now().millisecondsSinceEpoch}');
+      }
+    }
+    fresh.renameSync(dest);
+  }
+
+  /// Removes files an earlier update moved aside (once nothing uses them).
+  static void _cleanOldFiles(Directory home) {
+    try {
+      for (final e in home.listSync(recursive: true, followLinks: false)) {
+        if (e is File && RegExp(r'\.(old-\d+|new)$').hasMatch(e.path)) {
+          try {
+            e.deleteSync();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
   }
 
   static void _noteBuild(Directory home) {
