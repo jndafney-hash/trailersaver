@@ -165,6 +165,15 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - **Ignored:** D-pad up/down, right stick, small stick movement, triggers (drift, picking up the pad).
 - **Exit:** any other key/button, or mouse movement beyond a small
   threshold (ignore the first 1.5 s and sub-pixel jitter).
+  A stop is held 300 ms and dropped if any other command comes within
+  ~400 ms (one press can arrive twice, as different buttons, in Xbox
+  mode/Winhanced). Logged in the playback log.
+- Start: wait up to 2.5 s (or 40 games) before the first pick, so the
+  shuffle doesn't always open with the first games the library lists.
+- Screensaver mode never shows settings: `_ScreensaverWaiting` (black, any
+  input quits, gives up after 45 s). The online check before starting times
+  out after 3 s. `AppWindow._keepFilling` refits fullscreen if the Flutter
+  view ends up smaller than the window (seen after the display wakes).
 - **Discovery Mode** (default on): all owned games; `Game.installState ==
   notInstalled` shows a corner "Not installed" tag and launches the store's
   install action (`steam://install/<id>`). Off: Catalog drops notInstalled

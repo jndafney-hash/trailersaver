@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:ffi' hide Size;
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:ffi/ffi.dart';
 
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../services/app_log.dart';
 import 'android_bridge.dart';
 import 'monitors.dart';
 
@@ -50,6 +53,38 @@ class AppWindow {
   }
 
   static Rect? _boundsBeforeFullScreen;
+  static Timer? _fitTimer;
+  static int _misfits = 0;
+  static int _refits = 0;
+
+  /// While fullscreen on Windows: if the picture inside the window ends up
+  /// smaller than the window (seen after the display sleeps and wakes, the
+  /// rest stays black), switch fullscreen off and on to make it fill again.
+  static void _keepFilling(bool on) {
+    _fitTimer?.cancel();
+    _fitTimer = null;
+    _misfits = 0;
+    if (!on || !Platform.isWindows) return;
+    _fitTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      try {
+        final view = PlatformDispatcher.instance.views.firstOrNull;
+        if (view == null) return;
+        final bounds = await windowManager.getBounds();
+        final have = view.physicalSize / view.devicePixelRatio;
+        final small = have.width < bounds.width * 0.9 || have.height < bounds.height * 0.9;
+        _misfits = small ? _misfits + 1 : 0;
+        if (_misfits < 2 || _refits >= 5) return;
+        _misfits = 0;
+        _refits++;
+        AppLog.note(
+          'Picture ${have.width.round()}x${have.height.round()} inside a '
+          '${bounds.width.round()}x${bounds.height.round()} window: refitting',
+        );
+        await windowManager.setFullScreen(false);
+        await windowManager.setFullScreen(true);
+      } catch (_) {}
+    });
+  }
 
   /// Fullscreen (on [monitor] if given) or back to the normal window.
   static Future<void> setFullScreen(bool on, {Monitor? monitor}) async {
@@ -62,7 +97,9 @@ class AppWindow {
         await windowManager.setAlwaysOnTop(true);
         await windowManager.setFullScreen(true);
         await windowManager.focus();
+        _keepFilling(true);
       } else {
+        _keepFilling(false);
         await windowManager.setFullScreen(false);
         await windowManager.setTitleBarStyle(TitleBarStyle.normal);
         await windowManager.setAlwaysOnTop(false);

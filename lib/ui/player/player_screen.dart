@@ -102,6 +102,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   DateTime? _shownAt;
   bool _started = false;
   int _logLines = 0; // player messages logged for this trailer
+  Timer? _pendingExit;
+  DateTime _lastAction = DateTime(2000);
 
   static const _overlayDuration = Duration(seconds: 6);
 
@@ -209,9 +211,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _subs.add(
       widget.catalog.added.listen((entry) {
         _queue.add(entry);
-        if (_current == null) _playNext();
+        if (_current == null && _readyToShuffle) _playNext();
       }),
     );
+    // The library arrives in the same order every time; picking the very
+    // first game found would start with the same trailers each run. Wait a
+    // moment (or until plenty have arrived) so the shuffle has a real choice.
+    _warmUp = Timer(const Duration(milliseconds: 2500), () {
+      _warm = true;
+      if (_current == null && mounted) _playNext();
+    });
     widget.catalog.addListener(_onCatalogChanged);
     if (widget.useController) {
       _subs.add(ControllerInput.commands().listen((c) => _onCommand(c, from: 'controller')));
@@ -221,8 +230,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _playLimitTimer = Timer(Duration(minutes: limit), _onPlayLimit);
     }
     if (!_online) _watchForInternet();
-    if (!_queue.isEmpty) _playNext();
+    if (_readyToShuffle) _playNext();
   }
+
+  Timer? _warmUp;
+  bool _warm = false;
+  bool get _readyToShuffle => !_queue.isEmpty && (_warm || _queue.length >= 40);
 
   /// A stream failed: maybe the internet went away.
   Future<void> _recheckOnline() async {
@@ -481,6 +494,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     _lastCommand = command;
     _lastCommandAt = now;
+    // One press can arrive twice from different sources (a controller seen
+    // twice in Xbox mode/Winhanced, or as a key and a button) meaning two
+    // things, e.g. "next" and "stop". Any real command next to a stop wins.
+    if (command == PlayerCommand.exit && !_timedOut) {
+      if (now.difference(_lastAction) < const Duration(milliseconds: 400)) {
+        AppLog.note('Ignored stop ($from) right after another button');
+        return;
+      }
+      _pendingExit?.cancel();
+      _pendingExit = Timer(const Duration(milliseconds: 300), () => _exit(from));
+      return;
+    }
+    if (command != PlayerCommand.exit) {
+      _lastAction = now;
+      if (_pendingExit?.isActive ?? false) {
+        AppLog.note('${command.name} wins over a stop pressed at the same time');
+        _pendingExit?.cancel();
+      }
+    }
     if (_timedOut) {
       // Dark screen after the time limit: any input just wakes up and leaves.
       _exit('$from after the play time limit');
@@ -512,6 +544,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _errorTimer?.cancel();
+    _warmUp?.cancel();
+    _pendingExit?.cancel();
     widget.catalog.removeListener(_onCatalogChanged);
     for (final s in _subs) {
       s.cancel();
