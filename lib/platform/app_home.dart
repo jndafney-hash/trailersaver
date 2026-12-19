@@ -56,6 +56,26 @@ abstract final class AppHome {
   /// folder.
   static const finishUpdateVar = 'TRAILERSAVER_FINISH_UPDATE';
 
+  /// Every start, before anything else can go wrong (shown under
+  /// Troubleshooting): which file Windows ran and with what.
+  static void noteStart(List<String> args) {
+    if (!Platform.isWindows) return;
+    _note('Launched ${Platform.resolvedExecutable} ${args.join(' ')} (build ${AppVersion.build})');
+  }
+
+  /// The last [count] startup notes.
+  static List<String> startNotes([int count = 15]) {
+    if (!Platform.isWindows) return const [];
+    try {
+      final f = File('${Directory.systemTemp.path}\\TrailerSaver-update\\start.log');
+      if (!f.existsSync()) return const [];
+      final lines = f.readAsLinesSync().where((l) => l.trim().isNotEmpty).toList();
+      return lines.length > count ? lines.sublist(lines.length - count) : lines;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Notes for troubleshooting: %TEMP%\TrailerSaver-update\start.log.
   static void _note(String text) {
     try {

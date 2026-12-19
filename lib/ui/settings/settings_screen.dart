@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
 import 'offline_screen.dart';
+import '../../platform/app_home.dart';
 import '../../platform/winhanced_links.dart';
 import '../../services/app_log.dart';
 
@@ -262,12 +264,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _showLog(BuildContext context) async {
-    final lines = await AppLog.tail(150);
+    final lines = await AppLog.tail(120);
+    final starts = AppHome.startNotes();
+    final scr = await WindowsScreensaver.currentPath();
+    final scrFile = scr == null ? null : File(scr);
     if (!context.mounted) return;
     await _showText(
       context,
       'Playback log',
-      lines.isEmpty ? 'Nothing logged yet.' : lines.join('\n'),
+      [
+        if (lines.isEmpty) 'Nothing logged yet.' else ...lines,
+        if (starts.isNotEmpty) ...['', '— Starts —', ...starts],
+        if (WindowsScreensaver.isSupported) ...[
+          '',
+          '— Windows screensaver —',
+          scr == null
+              ? 'None chosen'
+              : '$scr (${scrFile!.existsSync() ? '${scrFile.lengthSync()} bytes' : 'FILE MISSING'})',
+          'This program: ${Platform.resolvedExecutable} (${File(Platform.resolvedExecutable).lengthSync()} bytes)',
+        ],
+      ].join('\n'),
     );
   }
 

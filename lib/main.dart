@@ -42,6 +42,7 @@ Future<void> main(List<String> args) async {
   // Windows' little preview monitor: we don't draw one, just quit (returning
   // from main would leave an empty window open).
   if (launch.preview) exit(0);
+  AppHome.noteStart(args);
 
   // Any copy of TrailerSaver opens the newest one, from its home folder.
   if (!args.contains('--child') && await AppHome.handOver(args)) exit(0);

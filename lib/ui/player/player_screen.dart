@@ -400,7 +400,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _currentSource = source;
     // Saved HLS trailers keep their sound in a separate file.
     final audio = saved && widget.settings.soundOn ? widget.offline.audioPathFor(key) : null;
-    _mpv('audio-files', audio ?? '');
+    // Clear (or set) the separate sound file for this trailer. Setting the
+    // option to '' would mean "one sound file named ''", an error.
+    final native = _player.platform;
+    if (native is NativePlayer) {
+      await native
+          .command(['change-list', 'audio-files', audio == null ? 'clr' : 'set', audio ?? ''])
+          .catchError((Object e) => log('audio-files: $e'));
+    }
     AppLog.note(
       '${entry.game.title} [${entry.game.systemLabel}]: '
       '${saved ? 'saved file ${source.split(RegExp(r'[\\/]')).last}' : 'streaming'}',
