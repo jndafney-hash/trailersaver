@@ -975,6 +975,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: const Text('Show playback log'),
                   onPressed: () => _showLog(context),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.videocam_off_outlined),
+                  label: const Text('Trailers that didn\'t play'),
+                  onPressed: () async {
+                    final lines = await AppLog.problems();
+                    if (!context.mounted) return;
+                    await _showText(
+                      context,
+                      'Trailers that didn\'t play',
+                      lines.isEmpty
+                          ? 'None so far. Trailers that fail from now on are listed here, '
+                                'with the reason.'
+                          : lines.join('\n\n'),
+                    );
+                  },
+                ),
                 if (WinhancedLinks.isSupported && widget.winhancedFound) ...[
                   const SizedBox(height: 8),
                   OutlinedButton.icon(

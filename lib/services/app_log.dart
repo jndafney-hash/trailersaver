@@ -45,6 +45,54 @@ abstract final class AppLog {
     }
   }
 
+  /// A trailer that wouldn't play: logged as usual and also kept in a
+  /// separate short list (Settings → Troubleshooting → "Trailers that
+  /// didn't play"), so it isn't pushed out by everything else.
+  static void problem(String line) {
+    note('PROBLEM: $line');
+    final f = _file;
+    if (f == null) return;
+    final now = DateTime.now().toIso8601String().substring(0, 19).replaceFirst('T', ' ');
+    _problems.add('$now  ${redact(line)}');
+    _flushProblems(File('${f.parent.path}${Platform.pathSeparator}$problemsFileName'));
+  }
+
+  static const problemsFileName = 'trailer_problems.log';
+  static const _maxProblems = 150;
+  static final _problems = <String>[];
+  static bool _writingProblems = false;
+
+  static Future<void> _flushProblems(File f) async {
+    if (_writingProblems) return;
+    _writingProblems = true;
+    try {
+      while (_problems.isNotEmpty) {
+        final batch = [..._problems];
+        _problems.clear();
+        var lines = f.existsSync() ? await f.readAsLines() : <String>[];
+        lines = [...lines, ...batch];
+        if (lines.length > _maxProblems) lines = lines.sublist(lines.length - _maxProblems);
+        await f.writeAsString('${lines.join('\n')}\n');
+      }
+    } catch (_) {
+    } finally {
+      _writingProblems = false;
+    }
+  }
+
+  /// Trailers that didn't play, newest last.
+  static Future<List<String>> problems() async {
+    final f = _file;
+    if (f == null) return const [];
+    try {
+      final p = File('${f.parent.path}${Platform.pathSeparator}$problemsFileName');
+      if (!p.existsSync()) return const [];
+      return (await p.readAsLines()).where((l) => l.trim().isNotEmpty).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// The last [count] lines, oldest first.
   static Future<List<String>> tail([int count = 80]) async {
     final f = _file;

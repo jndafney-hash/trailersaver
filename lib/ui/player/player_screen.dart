@@ -193,6 +193,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _subs.add(
       _player.stream.log.listen((l) {
         if (_logLines++ < 6) AppLog.note('  mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
+        // The last real complaint, for the "didn't play" list (the ones
+        // every trailer prints are left out).
+        final text = l.text.trim();
+        if (!_harmless.any(text.contains)) _lastMessage = '${l.prefix}: $text';
       }),
     );
     final saving = widget.lowPower();
@@ -216,12 +220,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _subs.add(
       _player.stream.error.listen((error) {
         AppLog.note('  Player reported: $error');
+        _lastMessage = error;
         if (_errorTimer?.isActive ?? false) return;
         final gen = _generation;
         _errorTimer = Timer(_errorGrace, () {
           if (gen != _generation || !mounted || _leaving) return;
           if (_started && _player.state.playing) return; // harmless: it plays
           AppLog.note('  Skipped: it did not start after that error');
+          _skipReason = 'error, then no picture';
           if (_online && _currentSource == _currentTrailer?.url) _recheckOnline();
           _skipCurrent();
         });
@@ -513,6 +519,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _stallTimer = Timer(_isSaved(entry) ? _stallTimeout : _streamStallTimeout, () {
       if (gen == _generation) {
         AppLog.note('  Skipped: no picture after ${_isSaved(entry) ? 20 : 15} s');
+        _skipReason = 'no picture after ${_isSaved(entry) ? 20 : 15} s';
         _skipCurrent();
       }
     });
@@ -521,6 +528,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _mpv('hls-bitrate', saving ? '2000000' : 'max');
     _started = false;
     _logLines = 0;
+    _lastMessage = null;
+    _skipReason = 'did not play';
     _shownAt = DateTime.now();
     _errorTimer?.cancel();
     // A trailer on screen fades out first; then the next one opens.
@@ -583,6 +592,47 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _player.open(Media(source));
   }
 
+  // Messages mpv prints for every trailer, which say nothing about a failure.
+  static const _harmless = [
+    'Reading plaintext playlist',
+    'Failed to create file cache',
+    'Failed to create EGL surface',
+    '_setProperty(osc',
+  ];
+  String? _lastMessage;
+  String _skipReason = 'did not play';
+
+  /// One line for the "didn't play" list: which game, what kind of file,
+  /// why, and the player's last complaint.
+  void _noteProblem() {
+    final entry = _current;
+    final trailer = _currentTrailer;
+    if (entry == null || trailer == null) return;
+    final source = _currentSource ?? trailer.url;
+    final saved = _isSaved(entry);
+    String kind() {
+      if (saved) return 'saved file ${source.split(RegExp(r'[\\/]')).last}';
+      final path = Uri.tryParse(source)?.path.toLowerCase() ?? '';
+      final type = path.endsWith('.m3u8')
+          ? 'HLS'
+          : path.endsWith('.mpd')
+          ? 'DASH'
+          : path.endsWith('.webm')
+          ? 'WebM'
+          : path.endsWith('.mp4')
+          ? 'MP4'
+          : 'other';
+      return 'streamed $type';
+    }
+
+    AppLog.problem(
+      '${entry.game.title} [${entry.game.systemLabel}] · ${kind()} · $_skipReason'
+      '${_skippedIntro || _retriedFromStart ? ' · tried from the start too' : ''}'
+      '${_online ? '' : ' · offline'}'
+      '${_lastMessage == null ? '' : ' · last message: $_lastMessage'}',
+    );
+  }
+
   void _skipCurrent() {
     // Started part-way in (skip openings) and it didn't play: some files
     // can't start mid-way. Try once more from the beginning first.
@@ -593,6 +643,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _show(entry, trailer, fromStart: true);
       return;
     }
+    _noteProblem();
     final source = _currentSource;
     if (source != null) _badUrls.add(source);
     _playNext();

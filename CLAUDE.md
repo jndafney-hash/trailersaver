@@ -328,3 +328,7 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - `services/app_log.dart`: `trailersaver.log` in app support (what played,
   errors, skips, launches); Settings → Troubleshooting → "Show playback log"
   with Copy. Use it to diagnose problems on the user's machine.
+- Skipped trailers also go to `trailer_problems.log` (`AppLog.problem`, last
+  150): game, saved file / streamed HLS|DASH|MP4|WebM, reason, last mpv
+  complaint (the messages every trailer prints are filtered out). Settings →
+  Troubleshooting → "Trailers that didn't play".
