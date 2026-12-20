@@ -34,7 +34,6 @@ import 'services/launcher.dart';
 import 'services/offline_store.dart';
 import 'services/offline_sync.dart';
 import 'services/player_input.dart';
-import 'services/recent_store.dart';
 import 'services/settings_store.dart';
 import 'services/updates.dart';
 import 'sources/esde/esde_library_source.dart';
@@ -324,7 +323,6 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   final _extra = ExtraMonitors();
-  RecentStore? _recent;
   final _scrolled = ValueNotifier<int>(0);
 
   Future<void> _start(Settings settings) async {
@@ -335,7 +333,6 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     // long: right after the screen wakes, Wi-Fi can take a while.
     _online = await _s.checkOnline().timeout(const Duration(seconds: 3), onTimeout: () => false);
     AppLog.note('Starting trailers (internet: ${_online ? 'yes' : 'no'})');
-    _recent ??= await RecentStore.load();
     final catalog = _s.buildCatalog(settings)..addListener(_onCatalogChanged);
     setState(() {
       _settings = settings;
@@ -503,7 +500,6 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               onOpenSettings: widget.extraCopy ? null : _openSettings,
               rating: _ratingFor,
               details: _detailsFor,
-              recent: _recent,
               onShowGamesChanged: (mode) {
                 final s = (_settings ?? settings).copyWith(showGames: mode.name);
                 _settings = s;

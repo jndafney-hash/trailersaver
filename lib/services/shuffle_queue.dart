@@ -44,18 +44,6 @@ class ShuffleQueue<T> {
     return null;
   }
 
-  /// Like [nextWhere], but if nothing left this round passes [test] while
-  /// something in the queue does, a new round starts for it.
-  T? nextWhereAnyRound(bool Function(T) test) {
-    final hit = nextWhere(test);
-    if (hit != null || !_all.any(test)) return hit;
-    _bag
-      ..clear()
-      ..addAll(_all)
-      ..shuffle(_random);
-    return nextWhere(test);
-  }
-
   /// The next item, or null when the queue is empty.
   T? next() {
     if (_all.isEmpty) return null;
