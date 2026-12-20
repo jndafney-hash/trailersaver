@@ -288,6 +288,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _findWinhancedLinks(BuildContext context) async {
+    final progress = ValueNotifier<(String, double?)>(('Starting…', null));
+    var cancelled = false;
+    final dialog = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Finding Winhanced links'),
+        content: SizedBox(
+          width: 500,
+          child: ValueListenableBuilder(
+            valueListenable: progress,
+            builder: (context, p, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LinearProgressIndicator(value: p.$2),
+                const SizedBox(height: 12),
+                Text(
+                  p.$2 == null ? p.$1 : '${(p.$2! * 100).round()}%  ·  ${p.$1}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () {
+              cancelled = true;
+              progress.value = ('Stopping…', progress.value.$2);
+            },
+            child: const Text('Stop'),
+          ),
+        ],
+      ),
+    );
+    final report = await WinhancedLinks.report(
+      onProgress: (step, done) => progress.value = (step, done),
+      cancelled: () => cancelled,
+    );
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+    await dialog;
+    progress.dispose();
+    if (context.mounted) await _showText(context, 'Winhanced links', report);
+  }
+
   Future<void> _showText(BuildContext context, String title, String text) async {
     await showDialog<void>(
       context: context,
@@ -901,11 +951,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   OutlinedButton.icon(
                     icon: const Icon(Icons.link),
                     label: const Text('Find Winhanced links'),
-                    onPressed: () async {
-                      _toast('Looking through Winhanced\'s program files…');
-                      final report = await WinhancedLinks.report();
-                      if (context.mounted) await _showText(context, 'Winhanced links', report);
-                    },
+                    onPressed: () => _findWinhancedLinks(context),
                   ),
                 ],
 

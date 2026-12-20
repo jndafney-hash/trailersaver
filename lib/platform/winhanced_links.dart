@@ -10,8 +10,14 @@ abstract final class WinhancedLinks {
   static bool get isSupported => Platform.isWindows;
 
   /// A plain-text report for Settings → Troubleshooting.
-  static Future<String> report() async {
+  /// [onProgress] gets what it is doing and how far along (0–1, or null
+  /// while it doesn't know yet). [cancelled] stops it early.
+  static Future<String> report({
+    void Function(String step, double? done)? onProgress,
+    bool Function()? cancelled,
+  }) async {
     if (!isSupported) return 'Only on Windows.';
+    onProgress?.call('Looking for Winhanced…', null);
     final out = StringBuffer();
     final folders = <String>{};
     void addExe(String? path) {
@@ -55,15 +61,33 @@ abstract final class WinhancedLinks {
     out.writeln('Program folders: ${existing.isEmpty ? 'none found' : existing.join(', ')}');
     if (existing.isEmpty) return out.toString();
 
-    // Reading big program files takes a moment: off the UI thread.
-    final found = <String>{};
-    var scanned = 0;
+    // Reading big program files takes a moment: off the UI thread, one
+    // file at a time so the progress bar can move.
+    onProgress?.call('Listing program files…', null);
+    final files = <(String, int)>[];
     for (final dir in existing) {
-      final (f, n, problem) = await Isolate.run(() => _scan(dir));
-      found.addAll(f);
-      scanned += n;
-      if (problem != null) out.writeln('Stopped early in $dir: $problem');
+      files.addAll(await Isolate.run(() => programFiles(dir)));
     }
+    final total = files.fold<int>(0, (sum, f) => sum + f.$2);
+    final found = <String>{};
+    var scanned = 0, read = 0;
+    for (final (path, size) in files) {
+      if (cancelled?.call() ?? false) {
+        out.writeln('Stopped before the end.');
+        break;
+      }
+      onProgress?.call(
+        'Reading ${path.split('\\').last} (${scanned + 1} of ${files.length})',
+        total == 0 ? null : read / total,
+      );
+      try {
+        found.addAll(await Isolate.run(() => linksIn(File(path).readAsBytesSync())));
+      } catch (_) {}
+      scanned++;
+      read += size;
+      if (found.length > 200) break;
+    }
+    onProgress?.call('Done', 1);
     out.writeln('Looked in $scanned program files.');
     out.writeln(found.isEmpty ? 'No winhanced:// links found.' : 'Links found:');
     for (final l in found.toList()..sort()) {
@@ -84,23 +108,19 @@ abstract final class WinhancedLinks {
   static Future<String> _ps(String command) =>
       _run('powershell', ['-NoProfile', '-NonInteractive', '-Command', command]);
 
-  static (Set<String>, int, String?) _scan(String folder) {
-    final found = <String>{};
-    var scanned = 0;
+  /// The .exe/.dll files (path, size) under [folder], up to 300 MB each.
+  static List<(String, int)> programFiles(String folder) {
+    final out = <(String, int)>[];
     try {
       for (final e in Directory(folder).listSync(recursive: true, followLinks: false)) {
         if (e is! File) continue;
         final name = e.path.toLowerCase();
         if (!name.endsWith('.dll') && !name.endsWith('.exe')) continue;
-        if (e.lengthSync() > 300 * 1024 * 1024) continue;
-        scanned++;
-        found.addAll(linksIn(e.readAsBytesSync()));
-        if (found.length > 200) break;
+        final size = e.lengthSync();
+        if (size <= 300 * 1024 * 1024) out.add((e.path, size));
       }
-    } catch (e) {
-      return (found, scanned, '$e');
-    }
-    return (found, scanned, null);
+    } catch (_) {}
+    return out;
   }
 
   /// `winhanced://…` strings in [bytes], as plain text or UTF-16 (.NET).
