@@ -128,4 +128,43 @@ v/720.m3u8
     expect(formatBytes(845 * 1000 * 1000), '845 MB');
     expect(formatBytes(1800 * 1000 * 1000), '1.8 GB');
   });
+
+  group('older saves (many pieces) that lost their piece list', () {
+    Future<OfflineStore> oldSave(Map<String, String> folderFiles) async {
+      final root = Directory('${dir.path}/offline_trailers/g1')..createSync(recursive: true);
+      folderFiles.forEach((name, text) => File('${root.path}/$name').writeAsStringSync(text));
+      File('${dir.path}/offline_trailers/index.json').writeAsStringSync(
+        '[{"key":"steam:1","title":"Game 1","folder":"g1","entry":"master.m3u8",'
+        '"url":"https://cdn/x.m3u8","bytes":10}]',
+      );
+      return OfflineStore.open(dir, client());
+    }
+
+    test('already-joined files are used', () async {
+      final store = await oldSave({
+        'master.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo.m3u8\n',
+        'video.mp4': 'VIDEO',
+        'audio.mp4': 'AU',
+      });
+      expect(await store.makePlayable('steam:1'), isTrue);
+      expect(store.pathFor('steam:1'), endsWith('video.mp4'));
+      expect(store.audioPathFor('steam:1'), endsWith('audio.mp4'));
+      expect(store['steam:1']!.bytes, 7);
+    });
+
+    test('nothing usable: the save is dropped so the trailer streams', () async {
+      final store = await oldSave({
+        'master.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvideo.m3u8\n',
+      });
+      final both = await Future.wait([
+        store.makePlayable('steam:1'),
+        store.makePlayable('steam:1'),
+      ]);
+      expect(both, [false, false]);
+      expect(store.has('steam:1'), isFalse);
+      expect(Directory('${dir.path}/offline_trailers/g1').existsSync(), isFalse);
+      // Not on the "deleted by the user" list: it is downloaded again.
+      expect(store.isDeleted('steam:1'), isFalse);
+    });
+  });
 }

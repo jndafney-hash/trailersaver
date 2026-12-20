@@ -238,8 +238,12 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   saved. Interrupted downloads (`*.part`) are cleaned at start.
 - Saved HLS is then **joined** into `video.mp4|ts` (+ `audio.*`,
   `SavedTrailer.audio`): Windows libmpv silently failed to play local
-  playlists. Older saves are joined on first play (`makePlayable`); the
-  player passes the sound file via mpv `audio-files`.
+  playlists. Older saves are joined on first play (`makePlayable`, one join
+  per game at a time); the player passes the sound file via mpv `audio-files`.
+  If the piece list is gone but `video.mp4|ts` is there (joined earlier, e.g.
+  by another copy), those are used; if nothing is usable the save is dropped
+  (not on the deleted list) so it streams now and downloads again later:
+  never hand mpv a broken `master.m3u8` (seen: Sonic Mania, build 57).
 - `ui/settings/offline_screen.dart` ("All trailers"): progress plus
   every known game grouped by platform (`Game.systemLabel`), state from
   `OfflineSync.items` (downloaded / downloading / waiting / failed / deleted /
