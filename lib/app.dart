@@ -222,7 +222,9 @@ class AppServices {
       limiter: steamStoreLimiter,
     );
     return Catalog(
-      discoveryMode: settings.discoveryMode,
+      // Every game is in the catalog; the player picks by "Show games"
+      // (switchable during trailers).
+      discoveryMode: true,
       disabledStores: settings.disabledStores,
       onlyKeys: settings.favoritesOnly ? favorites.keys : null,
       savedTrailer: (g) => offlineStore[g.key]?.asTrailer,
@@ -412,6 +414,19 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     }
   }
 
+  /// View + Menu during trailers: back to settings. As a screensaver there
+  /// are no settings in this copy, so open the normal app, then close.
+  Future<void> _openSettings() async {
+    if (widget.screensaverMode && await AppHome.openSettingsWindow()) {
+      _extra.stopAll();
+      _catalog?.dispose();
+      await Future.wait([_s.flush(), AppWindow.handOverAfterLaunch()]);
+      await AppWindow.quit();
+      return;
+    }
+    await _stop();
+  }
+
   Future<void> _quitAfterLaunch() async {
     _extra.stopAll();
     if (widget.extraCopy) exit(ExtraMonitors.launchedExitCode);
@@ -453,6 +468,12 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               checkOnline: _s.checkOnline,
               onExit: _stop,
               onLaunched: _quitAfterLaunch,
+              onOpenSettings: widget.extraCopy ? null : _openSettings,
+              onShowGamesChanged: (mode) {
+                final s = (_settings ?? settings).copyWith(showGames: mode.name);
+                _settings = s;
+                if (!widget.extraCopy) _s.settingsStore.save(s);
+              },
             )
           : ControllerNavigation(
               onStart: () {

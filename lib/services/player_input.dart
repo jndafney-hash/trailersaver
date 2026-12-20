@@ -2,7 +2,20 @@ import 'package:flutter/services.dart';
 import 'package:gamepads/gamepads.dart';
 
 /// What the user asked the player to do, whatever device it came from.
-enum PlayerCommand { launch, next, previous, favorite, exit }
+enum PlayerCommand {
+  launch,
+  next,
+  previous,
+  favorite,
+
+  /// Switch which games play (all / installed / not installed).
+  modeNext,
+  modePrevious,
+
+  /// View + Menu together (Select + Start): open TrailerSaver's settings.
+  settings,
+  exit,
+}
 
 /// Keyboard and controller bindings for the player, in one place.
 ///
@@ -12,7 +25,9 @@ enum PlayerCommand { launch, next, previous, favorite, exit }
 /// | Right arrow, D-pad/left stick right, RB | next     |
 /// | Left arrow, D-pad/left stick left, LB   | previous |
 /// | F, controller Y                         | favorite |
-/// | D-pad up/down, other sticks, triggers   | ignored  |
+/// | Up/down arrow, D-pad up/down            | modePrevious/modeNext |
+/// | View + Menu together (Select + Start)   | settings |
+/// | Other sticks, triggers, stick clicks    | ignored  |
 /// | Any other key or controller button      | exit     |
 abstract final class PlayerInput {
   static final _launchKeys = {
@@ -25,8 +40,6 @@ abstract final class PlayerInput {
   static final _previousKeys = {LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.gameButtonLeft1};
   static final _favoriteKeys = {LogicalKeyboardKey.keyF, LogicalKeyboardKey.gameButtonY};
   static final _ignoredKeys = {
-    LogicalKeyboardKey.arrowUp,
-    LogicalKeyboardKey.arrowDown,
     // Android handhelds send these as keys too.
     LogicalKeyboardKey.gameButtonLeft2,
     LogicalKeyboardKey.gameButtonRight2,
@@ -40,6 +53,8 @@ abstract final class PlayerInput {
     if (_nextKeys.contains(key)) return PlayerCommand.next;
     if (_previousKeys.contains(key)) return PlayerCommand.previous;
     if (_favoriteKeys.contains(key)) return PlayerCommand.favorite;
+    if (key == LogicalKeyboardKey.arrowUp) return PlayerCommand.modePrevious;
+    if (key == LogicalKeyboardKey.arrowDown) return PlayerCommand.modeNext;
     if (_ignoredKeys.contains(key)) return null;
     return PlayerCommand.exit;
   }
@@ -56,13 +71,21 @@ abstract final class PlayerInput {
     GamepadButton.dpadRight || GamepadButton.rightBumper => PlayerCommand.next,
     GamepadButton.dpadLeft || GamepadButton.leftBumper => PlayerCommand.previous,
     GamepadButton.y => PlayerCommand.favorite,
+    GamepadButton.dpadUp => PlayerCommand.modePrevious,
+    GamepadButton.dpadDown => PlayerCommand.modeNext,
     // Easy to brush by accident while picking the controller up.
-    GamepadButton.dpadUp ||
-    GamepadButton.dpadDown ||
     GamepadButton.leftTrigger ||
     GamepadButton.rightTrigger ||
     GamepadButton.leftStick ||
     GamepadButton.rightStick => null,
     _ => PlayerCommand.exit,
+  };
+
+  /// The two buttons that together open settings. Pressed alone, either
+  /// still stops the trailers (after a short wait for the other one).
+  static const settingsCombo = {GamepadButton.back, GamepadButton.start};
+  static final settingsComboKeys = {
+    LogicalKeyboardKey.gameButtonSelect,
+    LogicalKeyboardKey.gameButtonStart,
   };
 }

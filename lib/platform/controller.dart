@@ -40,6 +40,14 @@ class ControllerInput {
           final id = (event.gamepadId, button);
           if (event.value >= 0.5) {
             if (!pressed.add(id)) return; // still held: no auto-repeat
+            // View + Menu held together (on any controller): settings.
+            if (PlayerInput.settingsCombo.contains(button) &&
+                PlayerInput.settingsCombo.every((b) => pressed.any((p) => p.$2 == b))) {
+              AppLog.note('Controller View + Menu: settings');
+              pendingExit?.cancel();
+              controller.add(PlayerCommand.settings);
+              return;
+            }
             final command = PlayerInput.forButton(button);
             if (command == null) return;
             if (command == PlayerCommand.exit) {
@@ -48,7 +56,10 @@ class ControllerInput {
               // moment: if the same press also means play/next/..., that wins.
               AppLog.note('Controller button ${button.name} (${event.gamepadId}): stop?');
               pendingExit?.cancel();
-              pendingExit = Timer(const Duration(milliseconds: 250), () {
+              // View/Menu wait longer: the other half of the settings
+              // combo may be on its way.
+              final wait = PlayerInput.settingsCombo.contains(button) ? 600 : 250;
+              pendingExit = Timer(Duration(milliseconds: wait), () {
                 if (!controller.isClosed) controller.add(PlayerCommand.exit);
               });
               return;

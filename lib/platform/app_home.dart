@@ -4,6 +4,7 @@ import '../core/app_version.dart';
 import '../core/log.dart';
 import '../services/settings_store.dart';
 import 'app_updater.dart';
+import 'window.dart';
 import 'idle_watcher.dart';
 import 'windows_screensaver.dart';
 
@@ -61,6 +62,20 @@ abstract final class AppHome {
   static void noteStart(List<String> args) {
     if (!Platform.isWindows) return;
     _note('Launched ${Platform.resolvedExecutable} ${args.join(' ')} (build ${AppVersion.build})');
+  }
+
+  /// Opens TrailerSaver's settings in a new copy (Windows; from the
+  /// screensaver, which has none). False if that isn't possible here.
+  static Future<bool> openSettingsWindow() async {
+    if (!Platform.isWindows) return false;
+    try {
+      AppWindow.noteWindowsBeforeLaunch();
+      await Process.start(Platform.resolvedExecutable, const [], mode: ProcessStartMode.detached);
+      return true;
+    } catch (e) {
+      _note('Could not open settings: $e');
+      return false;
+    }
   }
 
   /// The last [count] startup notes.
