@@ -165,6 +165,13 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   Also genres + release year (`SteamDetails`, saved by the trailer lookup's
   appdetails answer as `details:<id>`, else fetched; cached 30 d).
   HowLongToBeat has no public API: not added.
+- Shuffle: `RecentStore` (prefs `player.recent`, last 300 games, loaded in
+  the background, never awaited) is kept across runs; picks avoid the last
+  half-library's worth while others are left (`ShuffleQueue.nextWhereAnyRound`).
+  Start waits 2.5 s (or 400 games).
+- Build 54 (window listing via FindWindowExW, direct ShowWindow hide, shuffle)
+  stopped the screensaver starting on the user's PC and was reverted; the
+  launch-to-front fixes are to be redone separately.
 - Skip openings: if a trailer started part-way in fails, it is tried once
   more from the start before being skipped.
 - Pressing Ⓐ shows `_LaunchCard` ("Starting X…" + spinner) at once; the
