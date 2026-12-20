@@ -434,7 +434,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     _leaving = true;
-    await _player.pause();
+    // Fade picture and sound out instead of cutting off (the launch goes
+    // ahead meanwhile; the trailer pauses once it's dark).
+    final fade = _fadeOut();
     AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
     AppWindow.noteWindowsBeforeLaunch();
     var result = await widget.launcher.launch(entry.game.launch);
@@ -447,18 +449,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
         '  Fallback $fallback: ${result is Ok ? 'sent' : 'failed: ${result.failureOrNull}'}',
       );
     }
+    await fade;
     if (!mounted) return;
     switch (result) {
       case Ok():
         widget.onLaunched();
       case Err(:final failure):
         _leaving = false;
+        setState(() => _fading = false);
+        _player.setVolume(_volume);
         setState(() => _notice = failure.message);
         Timer(const Duration(seconds: 5), () {
           if (mounted) setState(() => _notice = null);
         });
         await _player.play();
     }
+  }
+
+  static const _fadeTime = Duration(milliseconds: 600);
+  bool _fading = false;
+  double get _volume => widget.settings.soundOn ? widget.settings.volume : 0;
+
+  Future<void> _fadeOut() async {
+    if (mounted) setState(() => _fading = true);
+    try {
+      const steps = 10;
+      final start = _volume;
+      for (var i = 1; i <= steps; i++) {
+        await Future<void>.delayed(_fadeTime ~/ steps);
+        if (start > 0) await _player.setVolume(start * (1 - i / steps));
+      }
+      await _player.pause();
+    } catch (_) {}
   }
 
   void _exit(String why) {
@@ -618,6 +640,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     favorite: widget.favorites.contains(_current!.game.key),
                   ),
                 if (_toast != null) _Toast(text: _toast!),
+                // Fades to black when a game is launched.
+                IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _fading ? 1 : 0,
+                    duration: _fadeTime,
+                    curve: Curves.easeOut,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                ),
                 if (_notice != null) _Notice(text: _notice!),
               ],
             ),
