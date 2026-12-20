@@ -14,6 +14,9 @@ class ShuffleQueue<T> {
   int get length => _all.length;
   bool get isEmpty => _all.isEmpty;
 
+  /// Whether any item (this round or not) passes [test].
+  bool any(bool Function(T) test) => _all.any(test);
+
   void add(T item) {
     if (_all.contains(item)) return;
     _all.add(item);

@@ -20,6 +20,23 @@ abstract final class LaunchUris {
     '${Uri.encodeComponent(appName)}?action=launch&silent=true',
   );
 
+  /// Epic's install screen; [app] is the launcher's app id (it may be
+  /// `namespace%3AcatalogId%3AappName`, already encoded).
+  static LaunchTarget epicInstall(String app) =>
+      UriLaunch('com.epicgames.launcher://apps/$app?action=install');
+
+  /// Microsoft Store page by package family name (Xbox / Game Pass).
+  static LaunchTarget microsoftStorePfn(String pfn) =>
+      UriLaunch('ms-windows-store://pdp/?PFN=${Uri.encodeQueryComponent(pfn)}');
+
+  /// Microsoft Store page by product id (e.g. 9NBLGGH4R315).
+  static LaunchTarget microsoftStoreProduct(String productId) =>
+      UriLaunch('ms-windows-store://pdp/?ProductId=$productId');
+
+  /// Microsoft Store search, when the game's id isn't one the store knows.
+  static LaunchTarget microsoftStoreSearch(String title) =>
+      UriLaunch('ms-windows-store://search/?query=${Uri.encodeQueryComponent(title)}');
+
   static LaunchTarget gog(String gameId) => UriLaunch('goggalaxy://openGameView/$gameId');
 
   static LaunchTarget ubisoft(String gameId) => UriLaunch('uplay://launch/$gameId/0');

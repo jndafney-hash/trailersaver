@@ -209,6 +209,166 @@ class AppWindow {
     } catch (_) {}
   }
 
+  // ── Handing the screen to what we launched ─────────────────────────────
+
+  static Set<int> _windowsBefore = {};
+  static final List<int> _enumerated = [];
+
+  static int _collect(int hwnd, int _) {
+    _enumerated.add(hwnd);
+    return 1;
+  }
+
+  /// Visible, titled top-level windows of other programs, front first.
+  static List<(int, String)> _otherWindows() {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final enumWindows = user32
+        .lookupFunction<
+          Int32 Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, IntPtr),
+          int Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, int)
+        >('EnumWindows');
+    final visible = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+      'IsWindowVisible',
+    );
+    final textLength = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+      'GetWindowTextLengthW',
+    );
+    final text = user32
+        .lookupFunction<
+          Int32 Function(IntPtr, Pointer<Utf16>, Int32),
+          int Function(int, Pointer<Utf16>, int)
+        >('GetWindowTextW');
+    final threadOf = user32
+        .lookupFunction<
+          Uint32 Function(IntPtr, Pointer<Uint32>),
+          int Function(int, Pointer<Uint32>)
+        >('GetWindowThreadProcessId');
+    _enumerated.clear();
+    enumWindows(Pointer.fromFunction<Int32 Function(IntPtr, IntPtr)>(_collect, 0), 0);
+    final out = <(int, String)>[];
+    final pidOut = calloc<Uint32>();
+    final buf = calloc<Uint16>(256).cast<Utf16>();
+    try {
+      for (final hwnd in _enumerated) {
+        if (visible(hwnd) == 0 || textLength(hwnd) == 0) continue;
+        threadOf(hwnd, pidOut);
+        if (pidOut.value == pid) continue;
+        text(hwnd, buf, 255);
+        final title = buf.toDartString();
+        if (title == 'Program Manager') continue;
+        out.add((hwnd, title));
+      }
+    } finally {
+      calloc.free(pidOut);
+      calloc.free(buf);
+    }
+    return out;
+  }
+
+  /// Call right before launching: remembers which windows were already open.
+  static void noteWindowsBeforeLaunch() {
+    if (!Platform.isWindows) return;
+    try {
+      _windowsBefore = {for (final (h, _) in _otherWindows()) h};
+    } catch (_) {
+      _windowsBefore = {};
+    }
+  }
+
+  /// After a launch, before quitting: waits (up to [wait]) for a new window
+  /// (a game, Steam's install dialog, a store page), hides ours and puts that
+  /// one in front. Otherwise Windows hands the screen to whatever was behind
+  /// TrailerSaver (in Xbox mode: Winhanced's home screen), covering it.
+  static Future<void> handOverAfterLaunch({
+    Duration wait = const Duration(seconds: 8),
+    Future<void> Function()? beforeHide,
+  }) async {
+    if (_handedOver) return;
+    _handedOver = true;
+    var stopped = false;
+    Future<void> stop() async {
+      if (stopped) return;
+      stopped = true;
+      try {
+        await beforeHide?.call();
+      } catch (_) {}
+    }
+
+    try {
+      if (!Platform.isWindows) return;
+      final until = DateTime.now().add(wait);
+      (int, String)? target;
+      while (target == null && DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        target = _otherWindows().where((w) => !_windowsBefore.contains(w.$1)).firstOrNull;
+      }
+      if (target == null) {
+        AppLog.note('  No new window appeared; closing');
+        return;
+      }
+      AppLog.note('  New window: "${target.$2}"; putting it in front');
+      await stop();
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.hide();
+      _bringToFront(target.$1);
+      // Give Windows a moment before our window is destroyed.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      _bringToFront(target.$1);
+    } catch (e) {
+      AppLog.note('  Couldn\'t hand over the screen: $e');
+    } finally {
+      await stop();
+    }
+  }
+
+  static bool _handedOver = false;
+
+  static void _bringToFront(int hwnd) {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final threadOf = user32
+        .lookupFunction<
+          Uint32 Function(IntPtr, Pointer<Uint32>),
+          int Function(int, Pointer<Uint32>)
+        >('GetWindowThreadProcessId');
+    final getForeground = user32.lookupFunction<IntPtr Function(), int Function()>(
+      'GetForegroundWindow',
+    );
+    final attach = user32
+        .lookupFunction<Int32 Function(Uint32, Uint32, Int32), int Function(int, int, int)>(
+          'AttachThreadInput',
+        );
+    final setForeground = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+      'SetForegroundWindow',
+    );
+    final bringToTop = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+      'BringWindowToTop',
+    );
+    final isIconic = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsIconic');
+    final showWindow = user32.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>(
+      'ShowWindow',
+    );
+    final currentThread = kernel32.lookupFunction<Uint32 Function(), int Function()>(
+      'GetCurrentThreadId',
+    );
+    const swRestore = 9;
+    if (isIconic(hwnd) != 0) showWindow(hwnd, swRestore);
+    final me = currentThread();
+    final threads = {
+      threadOf(getForeground(), nullptr),
+      threadOf(hwnd, nullptr),
+    }.where((t) => t != 0 && t != me).toList();
+    final attached = [
+      for (final t in threads)
+        if (attach(me, t, 1) != 0) t,
+    ];
+    bringToTop(hwnd);
+    setForeground(hwnd);
+    for (final t in attached) {
+      attach(me, t, 0);
+    }
+  }
+
   /// Puts the (normal-sized) window in the middle of [monitor], so going
   /// fullscreen fills that monitor. Windows picks the monitor the window
   /// is mostly on, so being roughly centred is all that matters.

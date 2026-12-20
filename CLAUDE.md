@@ -24,8 +24,12 @@ libraries fullscreen and launches the game whose trailer is on screen
 - `media` is empty: Winhanced has no trailer URLs.
 - Launch: Steam `steam://rungameid`, Epic launcher URIs, Xbox
   `shell:AppsFolder\...` (via explorer.exe), emulators = exe +
-  `launch_args`. PlayStation and uninstalled non-Steam games → open
-  `winhanced://` (format for opening a specific game is undocumented).
+  `launch_args`. PlayStation → open `winhanced://`. Winhanced has no
+  per-game link (its program files only contain `winhanced://app-update`
+  and `winhanced://discord-join`), so uninstalled Epic/GOG/Xbox open the
+  store's install page (`storeInstallPage`: Epic `apps/<app>?action=install`,
+  GOG Galaxy `openGameView/<id>`, MS Store `pdp/?PFN=` / `?ProductId=` /
+  search), Winhanced as fallback; other uninstalled stores → `winhanced://`.
 
 ## Commands
 
@@ -158,11 +162,30 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the
   `gamepads` plugin via `platform/controller.dart`.
-- **Launch:** Enter, controller A, mouse click. Launching stops playback,
-  fires the LaunchTarget, then exits the app.
+- **Launch:** Enter, controller A, mouse click. Launching fires the
+  LaunchTarget while the trailer keeps playing (user wants as much trailer as
+  possible), then exits the app. On Windows it first waits (≤ 8 s) for a new
+  window (`AppWindow.noteWindowsBeforeLaunch` / `handOverAfterLaunch`, called
+  by the player with `beforeHide: pause`), then stops the trailer, hides ours
+  and brings that one to the front: else in Xbox mode Winhanced's home screen
+  covers e.g. Steam's install dialog.
 - **Browse:** right/left arrow, D-pad, left stick (clear push), bumpers → next/previous. The player
   keeps a history (50) so "previous" really goes back.
-- **Ignored:** D-pad up/down, right stick, small stick movement, triggers (drift, picking up the pad).
+- **Show games** (`Settings.showGames`, `ShowGames` all/installed/notInstalled,
+  labels Mix / Installed / Not installed): D-pad up/down (arrow up/down)
+  switch it during trailers (toast, remembered). The catalog always has every
+  game (`discoveryMode: true`); the player filters (`_canPlay`). Unknown
+  install state counts as installed. Replaces the old Discovery Mode switch
+  (migrated: off → installed).
+- **Settings combo:** View + Menu held together (Select + Start on Android,
+  `PlayerInput.settingsCombo`). Either alone still stops, after 600 ms. As a
+  Windows screensaver it starts a normal copy (`AppHome.openSettingsWindow`)
+  and closes.
+- **Transitions:** a black layer fades in/out over the picture (`_dark`):
+  fade out 0.3 s before switching, 0.7 s before a trailer's end, fade in
+  0.5 s once the next one plays; sound ramps with it.
+- **Skip openings:** mpv `start` = `skipIntroSeconds` (default 5, 0 = off).
+- **Ignored:** right stick, small stick movement, triggers, stick clicks (drift, picking up the pad).
 - **Exit:** any other key/button, or mouse movement beyond a small
   threshold (ignore the first 1.5 s and sub-pixel jitter).
   A stop is held 300 ms and dropped if any other command comes within
@@ -174,10 +197,10 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   input quits, gives up after 45 s). The online check before starting times
   out after 3 s. `AppWindow._keepFilling` refits fullscreen if the Flutter
   view ends up smaller than the window (seen after the display wakes).
-- **Discovery Mode** (default on): all owned games; `Game.installState ==
-  notInstalled` shows a corner "Not installed" tag and launches the store's
-  install action (`steam://install/<id>`). Off: Catalog drops notInstalled
-  games before trailer lookup; `unknown` is kept (never hide by mistake).
+- **Not installed games** (`Game.installState == notInstalled`) show a
+  corner "Not installed" tag and launch the store's install action
+  (`steam://install/<id>`). Catalog's `discoveryMode: false` path (drop
+  notInstalled, keep unknown) is no longer used by the app.
   Steam install state comes from local `libraryfolders.vdf` +
   `appmanifest_*.acf` (StateFlags bit 4), read-only.
 - **Play time limit** (settings, 0 = none): when reached, stop the player

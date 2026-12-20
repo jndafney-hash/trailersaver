@@ -59,6 +59,12 @@ class PlayerScreen extends StatefulWidget {
   /// Called after a game was launched successfully.
   final VoidCallback onLaunched;
 
+  /// View + Menu pressed together: open TrailerSaver's settings.
+  final VoidCallback? onOpenSettings;
+
+  /// Which games play was switched during trailers (to remember it).
+  final void Function(ShowGames)? onShowGamesChanged;
+
   const PlayerScreen({
     super.key,
     required this.catalog,
@@ -73,6 +79,8 @@ class PlayerScreen extends StatefulWidget {
     required this.checkOnline,
     required this.onExit,
     required this.onLaunched,
+    this.onOpenSettings,
+    this.onShowGamesChanged,
   });
 
   @override
@@ -138,6 +146,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Offset? _mouseAnchor;
   bool _leaving = false;
 
+  /// Which games play (D-pad up/down switches).
+  late ShowGames _showGames = ShowGames.byName(widget.settings.showGames);
+
+  /// Black over the picture: fades in as a trailer starts, out at its end
+  /// and when switching, so trailers don't cut hard into each other.
+  bool _dark = true;
+  static const _fadeIn = Duration(milliseconds: 500);
+  static const _fadeOut = Duration(milliseconds: 300);
+  static const _endFade = Duration(milliseconds: 700);
+  double get _volume => widget.settings.soundOn ? widget.settings.volume : 0;
+
   /// Set when the "play for N minutes" limit is reached: video stops and
   /// the screen stays black (so the monitor can sleep) until any input.
   bool _timedOut = false;
@@ -195,8 +214,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _player.stream.position.listen((pos) {
         if (pos > Duration.zero) {
           _stallTimer?.cancel();
+          final dur = _player.state.duration;
+          if (_started && !_dark && dur > const Duration(seconds: 3) && dur - pos < _endFade) {
+            _goDark(_endFade); // the trailer is ending: ease out
+          }
           if (!_started) {
             _started = true;
+            _goLight();
             final at = _shownAt;
             AppLog.note(
               '  Playing'
@@ -278,7 +302,73 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Offline, only games with a saved trailer can play.
   bool _canPlay(PlayableEntry e) =>
-      !(widget.hidden?.contains(e.game.key) ?? false) && (_online || _isSaved(e));
+      !(widget.hidden?.contains(e.game.key) ?? false) &&
+      _shows(_showGames, e) &&
+      (_online || _isSaved(e));
+
+  /// Installed state not known (e.g. emulators) counts as installed.
+  static bool _shows(ShowGames mode, PlayableEntry e) => switch (mode) {
+    ShowGames.all => true,
+    ShowGames.installed => !e.game.isNotInstalled,
+    ShowGames.notInstalled => e.game.isNotInstalled,
+  };
+
+  void _switchShowGames(int step) {
+    if (_leaving || _timedOut) return;
+    const modes = ShowGames.values;
+    final next = modes[(modes.indexOf(_showGames) + step) % modes.length];
+    final any = _queue.any(
+      (e) =>
+          _shows(next, e) &&
+          !(widget.hidden?.contains(e.game.key) ?? false) &&
+          (_online || _isSaved(e)),
+    );
+    if (!any) {
+      _showToast('No trailers for “${next.label}” yet');
+      return;
+    }
+    AppLog.note('Showing: ${next.label}');
+    _showGames = next;
+    widget.onShowGamesChanged?.call(next);
+    _showToast('${next.label}  ·  ${next.hint}', seconds: 3);
+    final current = _current;
+    if (current == null || !_shows(next, current)) _playNext();
+  }
+
+  void _showToast(String text, {int seconds = 2}) {
+    _toastTimer?.cancel();
+    setState(() => _toast = text);
+    _toastTimer = Timer(Duration(seconds: seconds), () {
+      if (mounted) setState(() => _toast = null);
+    });
+  }
+
+  /// Fades the picture (and sound) out.
+  void _goDark(Duration time) {
+    if (_dark || !mounted) return;
+    setState(() => _dark = true);
+    _rampVolume(0, time);
+  }
+
+  /// Fades the new trailer's picture (and sound) in.
+  void _goLight() {
+    if (!mounted) return;
+    setState(() => _dark = false);
+    _rampVolume(_volume, _fadeIn);
+  }
+
+  int _rampId = 0;
+  Future<void> _rampVolume(double to, Duration time) async {
+    if (!widget.settings.soundOn) return;
+    final id = ++_rampId;
+    final from = _player.state.volume;
+    const steps = 8;
+    for (var i = 1; i <= steps; i++) {
+      await Future<void>.delayed(time ~/ steps);
+      if (id != _rampId || !mounted) return;
+      await _player.setVolume(from + (to - from) * i / steps);
+    }
+  }
 
   void _onCatalogChanged() {
     if (mounted && _current == null) setState(() {});
@@ -384,7 +474,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _logLines = 0;
     _shownAt = DateTime.now();
     _errorTimer?.cancel();
-    _open(entry, trailer, gen, saving);
+    // A trailer on screen fades out first; then the next one opens.
+    final wasShowing = !_dark;
+    _goDark(_fadeOut);
+    if (!wasShowing) {
+      _open(entry, trailer, gen, saving);
+    } else {
+      Timer(_fadeOut, () {
+        if (gen == _generation && mounted) _open(entry, trailer, gen, saving);
+      });
+    }
   }
 
   Future<void> _open(PlayableEntry entry, Trailer trailer, int gen, bool saving) async {
@@ -408,6 +507,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
           .command(['change-list', 'audio-files', audio == null ? 'clr' : 'set', audio ?? ''])
           .catchError((Object e) => log('audio-files: $e'));
     }
+    // Skip slow openings (logos, black) and start quiet: the sound fades
+    // in with the picture.
+    final skip = widget.settings.skipIntroSeconds;
+    if (native is NativePlayer) {
+      await native
+          .setProperty('start', skip > 0 ? '$skip' : 'none')
+          .catchError((Object e) => log('start: $e'));
+    }
+    if (widget.settings.soundOn) {
+      _rampId++;
+      await _player.setVolume(0);
+    }
+    if (gen != _generation || !mounted) return;
     AppLog.note(
       '${entry.game.title} [${entry.game.systemLabel}]: '
       '${saved ? 'saved file ${source.split(RegExp(r'[\\/]')).last}' : 'streaming'}',
@@ -434,8 +546,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     _leaving = true;
-    await _player.pause();
     AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
+    AppWindow.noteWindowsBeforeLaunch();
     var result = await widget.launcher.launch(entry.game.launch);
     AppLog.note('  Launch ${result is Ok ? 'sent' : 'failed: ${result.failureOrNull}'}');
     final fallback = entry.game.fallbackLaunch;
@@ -449,6 +561,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!mounted) return;
     switch (result) {
       case Ok():
+        // The trailer keeps playing until the launched window (game,
+        // install page) appears; then it stops and that window takes over.
+        await AppWindow.handOverAfterLaunch(beforeHide: _player.pause);
         widget.onLaunched();
       case Err(:final failure):
         _leaving = false;
@@ -469,29 +584,51 @@ class _PlayerScreenState extends State<PlayerScreen> {
     widget.onExit();
   }
 
+  void _openSettings(String from) {
+    final open = widget.onOpenSettings;
+    if (open == null || _leaving) return;
+    _leaving = true;
+    _pendingExit?.cancel();
+    AppLog.note('Settings opened ($from)');
+    _player.stop();
+    open();
+  }
+
   Future<void> _toggleFavorite() async {
     final game = _current?.game;
     if (game == null) return;
     final added = await widget.favorites.toggle(game);
     if (!mounted) return;
-    _toastTimer?.cancel();
-    setState(() => _toast = added ? '★  Added to favorites' : 'Removed from favorites');
-    _toastTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _toast = null);
-    });
+    _showToast(added ? '★  Added to favorites' : 'Removed from favorites');
   }
 
   bool get _inGrace => DateTime.now().difference(_startedAt) < _inputGrace;
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent) {
-      final command = PlayerInput.forKey(event.logicalKey);
-      if (command != null) _onCommand(command, from: 'key ${event.logicalKey.keyLabel}');
+      final key = event.logicalKey;
+      final combo = PlayerInput.settingsComboKeys;
+      if (combo.contains(key) &&
+          combo.every(
+            (k) => k == key || HardwareKeyboard.instance.logicalKeysPressed.contains(k),
+          )) {
+        _onCommand(PlayerCommand.settings, from: 'Select + Start');
+        return KeyEventResult.handled;
+      }
+      final command = PlayerInput.forKey(key);
+      if (command != null) {
+        _onCommand(
+          command,
+          from: 'key ${key.keyLabel}',
+          // Select/Start alone wait a little longer for the other half.
+          exitDelay: combo.contains(key) ? 600 : 300,
+        );
+      }
     }
     return KeyEventResult.handled;
   }
 
-  void _onCommand(PlayerCommand command, {required String from}) {
+  void _onCommand(PlayerCommand command, {required String from, int exitDelay = 300}) {
     // A controller button can arrive both as a key (Steam Input, Xbox mode,
     // Android) and as a controller event; act on it once.
     final now = DateTime.now();
@@ -510,7 +647,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
       _pendingExit?.cancel();
-      _pendingExit = Timer(const Duration(milliseconds: 300), () => _exit(from));
+      _pendingExit = Timer(Duration(milliseconds: exitDelay), () => _exit(from));
       return;
     }
     if (command != PlayerCommand.exit) {
@@ -534,6 +671,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (_current != null) _playPrevious();
       case PlayerCommand.favorite:
         _toggleFavorite();
+      case PlayerCommand.modeNext:
+        _switchShowGames(1);
+      case PlayerCommand.modePrevious:
+        _switchShowGames(-1);
+      case PlayerCommand.settings:
+        _openSettings(from);
       case PlayerCommand.exit:
         _exit(from);
     }
@@ -609,6 +752,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         : 'No internet connection, and none of the saved trailers '
                               'match your current settings.',
                   ),
+                IgnorePointer(
+                  child: AnimatedOpacity(
+                    opacity: _dark ? 1 : 0,
+                    duration: _dark ? _fadeOut : _fadeIn,
+                    curve: Curves.easeInOut,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                ),
                 if (!_online && _current != null) const _OfflineBadge(),
                 if (_current != null) _TitleOverlay(game: _current!.game, visible: _overlayVisible),
                 if (_current != null)

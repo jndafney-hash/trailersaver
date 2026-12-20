@@ -45,18 +45,43 @@ void main() {
       expect(b.installState, InstallState.notInstalled);
     });
 
-    test('uninstalled Epic/GOG and all PlayStation open Winhanced', () {
+    test('PlayStation and unknown uninstalled stores open Winhanced', () {
       for (final r in [
-        row('Epic', 'abc', 'Control', installed: 0,
-            cmd: 'com.epicgames.launcher://apps/x?action=launch'),
-        row('GOG', '1', 'Witcher', installed: 0),
         row('PlayStation', 'ps1', 'Astro Bot', installed: 1),
+        row('Amazon', 'amzn1.x', 'Some Game', installed: 0),
+        row('GOG', 'not-a-number', 'Witcher', installed: 0),
       ]) {
         final g = WinhancedLibrarySource.gameFromRow(r)!;
         expect(g.action, LaunchAction.openInWinhanced, reason: r['source'] as String);
         expect((g.launch as UriLaunch).uri, 'winhanced://');
       }
       expect(WinhancedLibrarySource.gameFromRow(row('PlayStation', 'p', 'X'))!.systemLabel, 'PS5');
+    });
+
+    test('uninstalled Epic/GOG/Xbox open the store install page', () {
+      String uri(Map<String, Object?> r) {
+        final g = WinhancedLibrarySource.gameFromRow(r)!;
+        expect(g.action, LaunchAction.install);
+        expect((g.fallbackLaunch as UriLaunch).uri, 'winhanced://');
+        return (g.launch as UriLaunch).uri;
+      }
+
+      expect(
+        uri(row('Epic', 'abc', 'Control', installed: 0,
+            cmd: 'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=launch&silent=true')),
+        'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=install',
+      );
+      expect(uri(row('Epic', 'Fortnite', 'Fortnite', installed: 0)),
+          'com.epicgames.launcher://apps/Fortnite?action=install');
+      expect(uri(row('GOG', '1207658924', 'Witcher', installed: 0)),
+          'goggalaxy://openGameView/1207658924');
+      expect(uri(row('Xbox', 'x', 'Halo', installed: 0,
+              cmd: r'shell:AppsFolder\Microsoft.Halo_8wekyb3d8bbwe!App')),
+          'ms-windows-store://pdp/?PFN=Microsoft.Halo_8wekyb3d8bbwe');
+      expect(uri(row('Xbox', '9NBLGGH4R315', 'Halo', installed: 0)),
+          'ms-windows-store://pdp/?ProductId=9NBLGGH4R315');
+      expect(uri(row('Xbox', 'weird id', 'Halo Infinite', installed: 0)),
+          'ms-windows-store://search/?query=Halo+Infinite');
     });
 
     test('installed Epic uses its launch link, Winhanced as fallback', () {

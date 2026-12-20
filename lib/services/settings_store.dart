@@ -2,6 +2,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/models/store.dart';
 
+/// Which games' trailers play (Settings, or D-pad up/down while playing).
+enum ShowGames {
+  all('Mix', 'Installed and not installed games'),
+  installed('Installed', 'Only installed games: Ⓐ starts playing'),
+  notInstalled('Not installed', 'Your backlog: Ⓐ opens the install page');
+
+  final String label;
+  final String hint;
+  const ShowGames(this.label, this.hint);
+
+  static ShowGames byName(String? name) =>
+      values.where((v) => v.name == name).firstOrNull ?? ShowGames.all;
+}
+
 class Settings {
   final String steamApiKey;
   final String steamId;
@@ -58,6 +72,14 @@ class Settings {
   /// minutes. 0 = no limit.
   final int playMinutes;
 
+  /// Which games play: [ShowGames] name. Also switched during trailers
+  /// (D-pad up/down).
+  final String showGames;
+
+  /// Start each trailer this many seconds in (skips logos and black
+  /// openings). 0 = from the start.
+  final int skipIntroSeconds;
+
   const Settings({
     this.steamApiKey = '',
     this.steamId = '',
@@ -78,6 +100,8 @@ class Settings {
     this.batterySaver = 'auto',
     this.esdePath = '',
     this.idleWatcher = false,
+    this.showGames = 'all',
+    this.skipIntroSeconds = 5,
   });
 
   /// Steam Web API details entered (only needed when Winhanced isn't used).
@@ -103,6 +127,8 @@ class Settings {
     String? batterySaver,
     String? esdePath,
     bool? idleWatcher,
+    String? showGames,
+    int? skipIntroSeconds,
   }) => Settings(
     steamApiKey: steamApiKey ?? this.steamApiKey,
     steamId: steamId ?? this.steamId,
@@ -123,6 +149,8 @@ class Settings {
     batterySaver: batterySaver ?? this.batterySaver,
     esdePath: esdePath ?? this.esdePath,
     idleWatcher: idleWatcher ?? this.idleWatcher,
+    showGames: showGames ?? this.showGames,
+    skipIntroSeconds: skipIntroSeconds ?? this.skipIntroSeconds,
   );
 }
 
@@ -147,6 +175,8 @@ class SettingsStore {
   static const _batterySaver = 'power.batterySaver';
   static const _esdePath = 'esde.path';
   static const _idleWatcher = 'screensaver.idleWatcher';
+  static const _showGames = 'library.showGames';
+  static const _skipIntro = 'player.skipIntroSeconds';
 
   Future<Settings> load() async {
     final p = await SharedPreferences.getInstance();
@@ -173,6 +203,11 @@ class SettingsStore {
       batterySaver: p.getString(_batterySaver) ?? 'auto',
       esdePath: p.getString(_esdePath) ?? '',
       idleWatcher: p.getBool(_idleWatcher) ?? false,
+      // Before this setting, Discovery Mode off meant "installed only".
+      showGames:
+          p.getString(_showGames) ??
+          ((p.getBool(_discoveryMode) ?? true) ? ShowGames.all.name : ShowGames.installed.name),
+      skipIntroSeconds: p.getInt(_skipIntro) ?? 5,
     );
   }
 
@@ -197,5 +232,7 @@ class SettingsStore {
     await p.setString(_batterySaver, s.batterySaver);
     await p.setString(_esdePath, s.esdePath.trim());
     await p.setBool(_idleWatcher, s.idleWatcher);
+    await p.setString(_showGames, s.showGames);
+    await p.setInt(_skipIntro, s.skipIntroSeconds);
   }
 }

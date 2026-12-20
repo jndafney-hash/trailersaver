@@ -104,7 +104,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late double _volume = widget.initial.volume;
   late int _screensaverMinutes = widget.initial.screensaverMinutes;
   late int _playMinutes = widget.initial.playMinutes;
-  late bool _discoveryMode = widget.initial.discoveryMode;
+  late ShowGames _showGames = ShowGames.byName(widget.initial.showGames);
+  late int _skipIntro = widget.initial.skipIntroSeconds;
   late bool _favoritesOnly = widget.initial.favoritesOnly;
   late Set<Store> _disabledStores = {...widget.initial.disabledStores};
   late AccentColor _accent = AccentColor.byName(widget.initial.accentColor);
@@ -128,7 +129,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     volume: _volume,
     screensaverMinutes: _screensaverMinutes,
     playMinutes: _playMinutes,
-    discoveryMode: _discoveryMode,
+    showGames: _showGames.name,
+    discoveryMode: _showGames != ShowGames.installed,
+    skipIntroSeconds: _skipIntro,
     favoritesOnly: _favoritesOnly,
     disabledStores: _disabledStores,
     accentColor: _accent.name,
@@ -427,7 +430,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : _current.hasSteamAccount
               ? 'Steam account'
               : 'Not set up yet',
-          'Discovery Mode ${_discoveryMode ? 'on' : 'off'}',
+          'Show ${_showGames.label.toLowerCase()}',
         ].join(' · '),
         _library,
       ),
@@ -641,17 +644,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : 'Enter a Steam account under "Steam account" to use your Steam library instead.',
         ),
       ),
-    SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('Discovery Mode'),
-      subtitle: Text(
-        _discoveryMode
-            ? 'On: every game you own. Games that aren\'t installed are tagged; '
-                  'Enter / Ⓐ installs them (Steam) or opens Winhanced.'
-            : 'Off: only installed games, so Enter / Ⓐ always starts playing.',
-      ),
-      value: _discoveryMode,
-      onChanged: (v) => setState(() => _discoveryMode = v),
+    const SizedBox(height: 8),
+    Text('Show games', style: Theme.of(context).textTheme.titleMedium),
+    const SizedBox(height: 8),
+    SegmentedButton<ShowGames>(
+      segments: [for (final m in ShowGames.values) ButtonSegment(value: m, label: Text(m.label))],
+      selected: {_showGames},
+      onSelectionChanged: (v) => setState(() => _showGames = v.first),
+    ),
+    const SizedBox(height: 6),
+    Text(
+      '${_showGames.hint}. Games that aren\'t installed are tagged; Ⓐ opens their '
+      'install page. Switch any time during trailers with D-pad up/down.',
+      style: Theme.of(context).textTheme.bodyMedium,
     ),
     const SizedBox(height: 16),
     Align(
@@ -969,6 +974,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           setState(() => _fillScreen = v);
           widget.onScreensChanged(_current);
         },
+      ),
+      Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Skip trailer openings: start each trailer a few seconds in, '
+              'past logos and black screens.',
+            ),
+          ),
+          const SizedBox(width: 12),
+          DropdownButton<int>(
+            value: _skipIntro,
+            items: [
+              const DropdownMenuItem(value: 0, child: Text('Off')),
+              for (final sec in const [3, 5, 8, 12])
+                DropdownMenuItem(value: sec, child: Text('$sec s')),
+            ],
+            onChanged: (v) => setState(() => _skipIntro = v ?? 0),
+          ),
+        ],
       ),
     ];
   }
