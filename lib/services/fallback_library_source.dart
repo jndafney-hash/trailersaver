@@ -31,10 +31,11 @@ class FallbackLibrarySource implements LibrarySource {
       }
       problems.add('${s.displayName}: ${r.failureOrNull!.message}');
     }
-    return Err(Failure(
+    return Err(
+      Failure(
         FailureKind.notFound,
-        problems.isEmpty
-            ? 'No game library is set up.'
-            : problems.join('\n')));
+        problems.isEmpty ? 'No game library is set up.' : problems.join('\n'),
+      ),
+    );
   }
 }

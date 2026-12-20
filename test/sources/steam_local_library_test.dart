@@ -36,7 +36,8 @@ const libraryFoldersOld = r'''
 }
 ''';
 
-String acf(String id, int flags) => '''
+String acf(String id, int flags) =>
+    '''
 "AppState"
 {
 	"appid"		"$id"
@@ -50,13 +51,18 @@ void main() {
   test('vdf parser handles nesting, escapes and comments', () {
     final v = Vdf.parse('// comment\n"a" { "b" "x\\\\y" "c" { "d" "1" } }');
     expect(v, {
-      'a': {'b': r'x\y', 'c': {'d': '1'}}
+      'a': {
+        'b': r'x\y',
+        'c': {'d': '1'},
+      },
     });
   });
 
   test('libraryfolders.vdf, new and old formats', () {
-    expect(SteamLocalLibrary.parseLibraryFolders(libraryFoldersNew),
-        [r'C:\Program Files (x86)\Steam', r'D:\SteamLibrary']);
+    expect(SteamLocalLibrary.parseLibraryFolders(libraryFoldersNew), [
+      r'C:\Program Files (x86)\Steam',
+      r'D:\SteamLibrary',
+    ]);
     expect(SteamLocalLibrary.parseLibraryFolders(libraryFoldersOld), [r'E:\Games\Steam']);
   });
 
@@ -74,18 +80,19 @@ void main() {
     await Directory('${root.path}${sep}steamapps').create();
     await Directory('${second.path}${sep}steamapps').create();
     File('${root.path}${sep}steamapps${sep}libraryfolders.vdf').writeAsStringSync(
-        '"libraryfolders" { "0" { "path" "${root.path}" } "1" { "path" "${second.path}" } }');
+      '"libraryfolders" { "0" { "path" "${root.path}" } "1" { "path" "${second.path}" } }',
+    );
     File('${root.path}${sep}steamapps${sep}appmanifest_620.acf').writeAsStringSync(acf('620', 4));
     File('${second.path}${sep}steamapps${sep}appmanifest_440.acf').writeAsStringSync(acf('440', 4));
-    File('${second.path}${sep}steamapps${sep}appmanifest_570.acf').writeAsStringSync(acf('570', 1026));
+    File('${second.path}${sep}steamapps${sep}appmanifest_570.acf')
+        .writeAsStringSync(acf('570', 1026));
 
     final local = SteamLocalLibrary(findSteamRoot: () async => root.path);
     expect(await local.installedAppIds(), {'620', '440'});
     expect(await SteamLocalLibrary(findSteamRoot: () async => null).installedAppIds(), isNull);
   });
 
-  test('source marks install state and uses steam://install for missing games',
-      () async {
+  test('source marks install state and uses steam://install for missing games', () async {
     final source = SteamLibrarySource(
       fetcher: fakeFetcher((_) async => json200(fixture('owned_games.json'))),
       cache: await tempCache('install', FakeClock()),

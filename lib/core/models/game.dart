@@ -57,17 +57,17 @@ class Game {
   String get key => '${store.name}:$id';
 
   Game withTrailers(List<Trailer> trailers) => Game(
-        sourceId: sourceId,
-        id: id,
-        title: title,
-        store: store,
-        launch: launch,
-        trailers: trailers,
-        installState: installState,
-        action: action,
-        fallbackLaunch: fallbackLaunch,
-        platform: platform,
-      );
+    sourceId: sourceId,
+    id: id,
+    title: title,
+    store: store,
+    launch: launch,
+    trailers: trailers,
+    installState: installState,
+    action: action,
+    fallbackLaunch: fallbackLaunch,
+    platform: platform,
+  );
 
   /// Where the game is from, shown under its title: the console for
   /// emulated games, else the store ("Steam", "Epic Games", "PS5"...).

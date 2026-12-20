@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/catalog.dart';
 import '../../services/offline_sync.dart';
+import '../controller_navigation.dart';
 
 enum _Filter {
   all('All'),
@@ -514,7 +515,7 @@ class _Summary extends StatelessWidget {
 }
 
 /// "Steam · 120 of 300 downloaded · 3 failed", opens and closes its games.
-class _GroupHeader extends StatelessWidget {
+class _GroupHeader extends StatefulWidget {
   final String name;
   final List<OfflineItem> games;
 
@@ -532,27 +533,49 @@ class _GroupHeader extends StatelessWidget {
   });
 
   @override
+  State<_GroupHeader> createState() => _GroupHeaderState();
+}
+
+class _GroupHeaderState extends State<_GroupHeader> {
+  /// For LB/RB: jump between platforms (controller_navigation.dart).
+  final _focus = FocusNode(debugLabel: 'platform group');
+
+  @override
+  void initState() {
+    super.initState();
+    MenuSections.headers.add(_focus);
+  }
+
+  @override
+  void dispose() {
+    MenuSections.headers.remove(_focus);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final wanted = games.where((i) => !_OfflineScreenState._notDownloading(i)).toList();
-    final saved = games.where((i) => i.state == OfflineItemState.saved).length;
-    final failed = games.where((i) => i.state == OfflineItemState.failed).length;
-    final hidden = games.where((i) => i.hidden).length;
-    final total = wanted.isEmpty ? games.length : wanted.length;
+    final wanted = widget.games.where((i) => !_OfflineScreenState._notDownloading(i)).toList();
+    final saved = widget.games.where((i) => i.state == OfflineItemState.saved).length;
+    final failed = widget.games.where((i) => i.state == OfflineItemState.failed).length;
+    final hidden = widget.games.where((i) => i.hidden).length;
+    final total = wanted.isEmpty ? widget.games.length : wanted.length;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Card(
         margin: EdgeInsets.zero,
         child: ListTile(
-          onTap: onTap ?? () {},
-          leading: Icon(open ? Icons.expand_more : Icons.chevron_right),
-          title: Text(name, style: theme.textTheme.titleMedium),
+          focusNode: _focus,
+          onTap: widget.onTap ?? () {},
+          leading: Icon(widget.open ? Icons.expand_more : Icons.chevron_right),
+          title: Text(widget.name, style: theme.textTheme.titleMedium),
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 [
-                  if (matching != null) '${_n(matching!)} matching',
+                  if (widget.matching != null) '${_n(widget.matching!)} matching',
                   '${_n(saved)} of ${_n(total)} downloaded',
                   if (failed > 0) '${_n(failed)} failed',
                   if (hidden > 0) '${_n(hidden)} hidden',

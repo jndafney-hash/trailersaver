@@ -9,32 +9,36 @@ import 'package:trailersaver/core/models/store.dart';
 import 'package:trailersaver/sources/winhanced/winhanced_db.dart';
 import 'package:trailersaver/sources/winhanced/winhanced_library_source.dart';
 
-Map<String, Object?> row(String source, String id, String name,
-        {int installed = 1,
-        String? cmd,
-        String? args,
-        String? platform,
-        int hidden = 0,
-        int catalog = 0,
-        int demo = 0}) =>
-    {
-      'source': source,
-      'game_id': id,
-      'name': name,
-      'platform': platform,
-      'is_installed': installed,
-      'is_hidden': hidden,
-      'is_catalog_only': catalog,
-      'is_demo': demo,
-      'launch_command': cmd,
-      'launch_args': args,
-    };
+Map<String, Object?> row(
+  String source,
+  String id,
+  String name, {
+  int installed = 1,
+  String? cmd,
+  String? args,
+  String? platform,
+  int hidden = 0,
+  int catalog = 0,
+  int demo = 0,
+}) => {
+  'source': source,
+  'game_id': id,
+  'name': name,
+  'platform': platform,
+  'is_installed': installed,
+  'is_hidden': hidden,
+  'is_catalog_only': catalog,
+  'is_demo': demo,
+  'launch_command': cmd,
+  'launch_args': args,
+};
 
 void main() {
   group('gameFromRow', () {
     test('Steam: play when installed, install dialog when not', () {
       final a = WinhancedLibrarySource.gameFromRow(
-          row('Steam', '620', 'Portal 2', cmd: 'steam://rungameid/620'))!;
+        row('Steam', '620', 'Portal 2', cmd: 'steam://rungameid/620'),
+      )!;
       expect(a.store, Store.steam);
       expect((a.launch as UriLaunch).uri, 'steam://rungameid/620');
       expect(a.action, LaunchAction.play);
@@ -67,35 +71,71 @@ void main() {
       }
 
       expect(
-        uri(row('Epic', 'abc', 'Control', installed: 0,
-            cmd: 'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=launch&silent=true')),
+        uri(
+          row(
+            'Epic',
+            'abc',
+            'Control',
+            installed: 0,
+            cmd: 'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=launch&silent=true',
+          ),
+        ),
         'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=install',
       );
-      expect(uri(row('Epic', 'Fortnite', 'Fortnite', installed: 0)),
-          'com.epicgames.launcher://apps/Fortnite?action=install');
-      expect(uri(row('GOG', '1207658924', 'Witcher', installed: 0)),
-          'goggalaxy://openGameView/1207658924');
-      expect(uri(row('Xbox', 'x', 'Halo', installed: 0,
-              cmd: r'shell:AppsFolder\Microsoft.Halo_8wekyb3d8bbwe!App')),
-          'ms-windows-store://pdp/?PFN=Microsoft.Halo_8wekyb3d8bbwe');
-      expect(uri(row('Xbox', '9NBLGGH4R315', 'Halo', installed: 0)),
-          'ms-windows-store://pdp/?ProductId=9NBLGGH4R315');
-      expect(uri(row('Xbox', 'weird id', 'Halo Infinite', installed: 0)),
-          'ms-windows-store://search/?query=Halo+Infinite');
+      expect(
+        uri(row('Epic', 'Fortnite', 'Fortnite', installed: 0)),
+        'com.epicgames.launcher://apps/Fortnite?action=install',
+      );
+      expect(
+        uri(row('GOG', '1207658924', 'Witcher', installed: 0)),
+        'goggalaxy://openGameView/1207658924',
+      );
+      expect(
+        uri(
+          row(
+            'Xbox',
+            'x',
+            'Halo',
+            installed: 0,
+            cmd: r'shell:AppsFolder\Microsoft.Halo_8wekyb3d8bbwe!App',
+          ),
+        ),
+        'ms-windows-store://pdp/?PFN=Microsoft.Halo_8wekyb3d8bbwe',
+      );
+      expect(
+        uri(row('Xbox', '9NBLGGH4R315', 'Halo', installed: 0)),
+        'ms-windows-store://pdp/?ProductId=9NBLGGH4R315',
+      );
+      expect(
+        uri(row('Xbox', 'weird id', 'Halo Infinite', installed: 0)),
+        'ms-windows-store://search/?query=Halo+Infinite',
+      );
     });
 
     test('installed Epic uses its launch link, Winhanced as fallback', () {
-      final g = WinhancedLibrarySource.gameFromRow(row('Epic', 'abc', 'Control',
-          cmd: 'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=launch&silent=true'))!;
+      final g = WinhancedLibrarySource.gameFromRow(
+        row(
+          'Epic',
+          'abc',
+          'Control',
+          cmd: 'com.epicgames.launcher://apps/ns%3Aid%3AControl?action=launch&silent=true',
+        ),
+      )!;
       expect((g.launch as UriLaunch).uri, startsWith('com.epicgames.launcher://'));
       expect((g.fallbackLaunch as UriLaunch).uri, 'winhanced://');
     });
 
     test('emulators: exe + split args; console name as system label', () {
-      final g = WinhancedLibrarySource.gameFromRow(row('Emulators', 'rom-1', 'Zelda',
+      final g = WinhancedLibrarySource.gameFromRow(
+        row(
+          'Emulators',
+          'rom-1',
+          'Zelda',
           platform: 'SNES',
           cmd: r'C:\Emulators\RetroArch\retroarch.exe',
-          args: r'-L "C:\Emulators\RetroArch\cores\snes9x_libretro.dll" "D:\ROMs\SNES\Zelda (USA).sfc"'))!;
+          args: r'-L "C:\Emulators\RetroArch\cores\snes9x_libretro.dll" "D:\ROMs\SNES\Zelda (USA).sfc"',
+        ),
+      )!;
       final launch = g.launch as CommandLaunch;
       expect(launch.executable, r'C:\Emulators\RetroArch\retroarch.exe');
       expect(launch.arguments, [
@@ -109,8 +149,14 @@ void main() {
     });
 
     test('Xbox apps start through explorer shell:AppsFolder', () {
-      final g = WinhancedLibrarySource.gameFromRow(row('Xbox', 'x', 'Slime Rancher',
-          cmd: r'shell:AppsFolder\MonomiPark.SlimeRancher_abc!Game'))!;
+      final g = WinhancedLibrarySource.gameFromRow(
+        row(
+          'Xbox',
+          'x',
+          'Slime Rancher',
+          cmd: r'shell:AppsFolder\MonomiPark.SlimeRancher_abc!Game',
+        ),
+      )!;
       final l = g.launch as CommandLaunch;
       expect(l.executable, 'explorer.exe');
       expect(l.arguments, [r'shell:AppsFolder\MonomiPark.SlimeRancher_abc!Game']);
@@ -132,16 +178,21 @@ void main() {
     });
   });
 
-  test('reads a real SQLite library.db read-only, tolerating extra/missing columns',
-      () async {
+  test('reads a real SQLite library.db read-only, tolerating extra/missing columns', () async {
     final dir = await Directory.systemTemp.createTemp('winhanced');
     final path = '${dir.path}${Platform.pathSeparator}library.db';
     final db = sqlite3.open(path);
     db.execute('PRAGMA journal_mode=WAL');
-    db.execute('CREATE TABLE games (game_id TEXT, source TEXT, name TEXT, is_installed INTEGER, '
-        'launch_command TEXT, account_token TEXT, some_future_column TEXT)');
-    db.execute("INSERT INTO games VALUES ('620','Steam','Portal 2',1,'steam://rungameid/620','SECRET','x')");
-    db.execute("INSERT INTO games VALUES ('yt','Apps','YouTube',1,'https://youtube.com','SECRET','x')");
+    db.execute(
+      'CREATE TABLE games (game_id TEXT, source TEXT, name TEXT, is_installed INTEGER, '
+      'launch_command TEXT, account_token TEXT, some_future_column TEXT)',
+    );
+    db.execute(
+      "INSERT INTO games VALUES ('620','Steam','Portal 2',1,'steam://rungameid/620','SECRET','x')",
+    );
+    db.execute(
+      "INSERT INTO games VALUES ('yt','Apps','YouTube',1,'https://youtube.com','SECRET','x')",
+    );
     db.close();
     final before = dir.listSync().map((f) => f.path).toSet();
 

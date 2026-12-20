@@ -200,12 +200,17 @@ void main() {
   });
 
   test('battery saver stops lookups once there are enough trailers', () async {
-    final cached = {for (var i = 0; i < Catalog.enoughWhenSaving; i++) 'c$i': [t1]};
+    final cached = {
+      for (var i = 0; i < Catalog.enoughWhenSaving; i++) 'c$i': [t1],
+    };
     final provider = FakeProvider(cached, (_) => Ok([t1]));
     final c = Catalog(
-        sources: [FakeSource(Ok([for (final k in cached.keys) g(k), g('x'), g('y')]))],
-        providers: [provider],
-        holdLookups: () => true);
+      sources: [
+        FakeSource(Ok([for (final k in cached.keys) g(k), g('x'), g('y')])),
+      ],
+      providers: [provider],
+      holdLookups: () => true,
+    );
     await c.load();
     expect(provider.fetched, isEmpty);
     expect(c.entries, hasLength(Catalog.enoughWhenSaving));

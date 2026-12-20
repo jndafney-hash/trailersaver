@@ -33,9 +33,10 @@ class JsonCache {
     Duration flushDelay = const Duration(seconds: 2),
   }) async {
     final cache = JsonCache._(
-        File('${dir.path}${Platform.pathSeparator}$namespace.json'),
-        now ?? DateTime.now,
-        flushDelay);
+      File('${dir.path}${Platform.pathSeparator}$namespace.json'),
+      now ?? DateTime.now,
+      flushDelay,
+    );
     await cache._load();
     return cache;
   }
@@ -48,7 +49,9 @@ class JsonCache {
       for (final MapEntry(:key, :value) in decoded.entries) {
         if (value is Map<String, dynamic> && value['t'] is int) {
           _entries[key] = CacheEntry(
-              DateTime.fromMillisecondsSinceEpoch(value['t'] as int), value['v']);
+            DateTime.fromMillisecondsSinceEpoch(value['t'] as int),
+            value['v'],
+          );
         }
       }
     } catch (e) {

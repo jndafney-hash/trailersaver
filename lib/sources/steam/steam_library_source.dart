@@ -84,7 +84,9 @@ class SteamLibrarySource implements LibrarySource {
     };
 
     if (parsed case Ok(:final value)) {
-      cache.put(cacheKey, [for (final g in value) {'appid': g.id, 'name': g.title}]);
+      cache.put(cacheKey, [
+        for (final g in value) {'appid': g.id, 'name': g.title},
+      ]);
       return parsed;
     }
     // Network trouble: fall back to the last list we had, however old.
@@ -108,8 +110,10 @@ class SteamLibrarySource implements LibrarySource {
         final cacheKey = 'vanity:${value.toLowerCase()}';
         final cached = cache.getStale(cacheKey);
         if (cached is String) return Ok(cached);
-        final uri = Uri.https('api.steampowered.com', '/ISteamUser/ResolveVanityURL/v1/',
-            {'key': apiKey.trim(), 'vanityurl': value});
+        final uri = Uri.https('api.steampowered.com', '/ISteamUser/ResolveVanityURL/v1/', {
+          'key': apiKey.trim(),
+          'vanityurl': value,
+        });
         final response = await fetcher.getJson(uri);
         if (response case Err(:final failure)) return Err(_explain(failure));
         final body = (response.valueOrNull as Map?)?['response'];
@@ -117,8 +121,12 @@ class SteamLibrarySource implements LibrarySource {
           cache.put(cacheKey, body['steamid']);
           return Ok(body['steamid'] as String);
         }
-        return Err(Failure(FailureKind.invalidInput,
-            'No Steam profile found for "$value". Try your 17-digit SteamID64.'));
+        return Err(
+          Failure(
+            FailureKind.invalidInput,
+            'No Steam profile found for "$value". Try your 17-digit SteamID64.',
+          ),
+        );
     }
   }
 
@@ -130,9 +138,13 @@ class SteamLibrarySource implements LibrarySource {
     }
     final games = response['games'];
     if (games is! List || games.isEmpty) {
-      return const Err(Failure(FailureKind.notFound,
+      return const Err(
+        Failure(
+          FailureKind.notFound,
           'Steam returned no games. Check the Steam ID, and that your profile\'s '
-          '"Game details" privacy setting is Public.'));
+          '"Game details" privacy setting is Public.',
+        ),
+      );
     }
     final result = <Game>[];
     for (final g in games) {
@@ -142,32 +154,31 @@ class SteamLibrarySource implements LibrarySource {
     return Ok(result);
   }
 
-  static Game _game(String appId, String name,
-          [InstallState state = InstallState.unknown]) =>
-      Game(
-        sourceId: 'steam',
-        id: appId,
-        title: name,
-        store: Store.steam,
-        launch: state == InstallState.notInstalled
-            ? LaunchUris.steamInstall(appId)
-            : LaunchUris.steam(appId),
-        installState: state,
-        action: state == InstallState.notInstalled
-            ? LaunchAction.install
-            : LaunchAction.play,
-      );
+  static Game _game(String appId, String name, [InstallState state = InstallState.unknown]) => Game(
+    sourceId: 'steam',
+    id: appId,
+    title: name,
+    store: Store.steam,
+    launch: state == InstallState.notInstalled
+        ? LaunchUris.steamInstall(appId)
+        : LaunchUris.steam(appId),
+    installState: state,
+    action: state == InstallState.notInstalled ? LaunchAction.install : LaunchAction.play,
+  );
 
   List<Game> _gamesFromCache(Object cached) => [
-        for (final g in cached as List)
-          _game('${(g as Map)['appid']}', g['name'] as String),
-      ];
+    for (final g in cached as List) _game('${(g as Map)['appid']}', g['name'] as String),
+  ];
 
   Failure _explain(Failure f) => switch (f.kind) {
-        FailureKind.unauthorized => const Failure(FailureKind.unauthorized,
-            'Steam rejected the API key. Check it at steamcommunity.com/dev/apikey.'),
-        FailureKind.network => Failure(FailureKind.network,
-            'Could not reach Steam (${f.message}). Check your internet connection.'),
-        _ => f,
-      };
+    FailureKind.unauthorized => const Failure(
+      FailureKind.unauthorized,
+      'Steam rejected the API key. Check it at steamcommunity.com/dev/apikey.',
+    ),
+    FailureKind.network => Failure(
+      FailureKind.network,
+      'Could not reach Steam (${f.message}). Check your internet connection.',
+    ),
+    _ => f,
+  };
 }

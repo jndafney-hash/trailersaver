@@ -7,12 +7,9 @@ sealed class SteamIdInput {
   static SteamIdInput? parse(String raw) {
     var text = raw.trim();
     if (text.isEmpty) return null;
-    final url = RegExp(r'steamcommunity\.com/(profiles|id)/([^/?#\s]+)')
-        .firstMatch(text);
+    final url = RegExp(r'steamcommunity\.com/(profiles|id)/([^/?#\s]+)').firstMatch(text);
     if (url != null) {
-      return url[1] == 'profiles' && _isId64(url[2]!)
-          ? SteamId64(url[2]!)
-          : VanityName(url[2]!);
+      return url[1] == 'profiles' && _isId64(url[2]!) ? SteamId64(url[2]!) : VanityName(url[2]!);
     }
     if (_isId64(text)) return SteamId64(text);
     return VanityName(text);

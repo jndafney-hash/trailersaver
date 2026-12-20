@@ -15,6 +15,5 @@ enum Store {
   final String label;
   const Store(this.label);
 
-  static Store? byName(String name) =>
-      Store.values.where((s) => s.name == name).firstOrNull;
+  static Store? byName(String name) => Store.values.where((s) => s.name == name).firstOrNull;
 }

@@ -32,13 +32,14 @@ abstract final class Monitors {
     try {
       final primary = await screenRetriever.getPrimaryDisplay();
       final displays = await screenRetriever.getAllDisplays();
-      final list = [
-        for (final d in displays)
-          Monitor(id: d.name ?? d.id, primary: _same(d, primary), bounds: _physical(d)),
-      ]..sort((a, b) {
-          if (a.primary != b.primary) return a.primary ? -1 : 1;
-          return a.bounds.left.compareTo(b.bounds.left);
-        });
+      final list =
+          [
+            for (final d in displays)
+              Monitor(id: d.name ?? d.id, primary: _same(d, primary), bounds: _physical(d)),
+          ]..sort((a, b) {
+            if (a.primary != b.primary) return a.primary ? -1 : 1;
+            return a.bounds.left.compareTo(b.bounds.left);
+          });
       return list;
     } catch (e) {
       log('Could not list monitors', error: e);
@@ -55,7 +56,11 @@ abstract final class Monitors {
     final scale = (d.scaleFactor ?? 1).toDouble();
     final pos = d.visiblePosition ?? Offset.zero;
     return Rect.fromLTWH(
-        pos.dx * scale, pos.dy * scale, d.size.width * scale, d.size.height * scale);
+      pos.dx * scale,
+      pos.dy * scale,
+      d.size.width * scale,
+      d.size.height * scale,
+    );
   }
 
   /// The monitors to play on for the saved [ids]: the matching ones, or

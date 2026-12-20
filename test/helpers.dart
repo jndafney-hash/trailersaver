@@ -21,9 +21,10 @@ Future<JsonCache> tempCache(String ns, FakeClock clock) async {
 }
 
 /// An HttpFetcher that never really sleeps.
-HttpFetcher fakeFetcher(Future<http.Response> Function(http.Request) handler,
-        {List<Duration>? sleeps}) =>
-    HttpFetcher(MockClient(handler), sleep: (d) async => sleeps?.add(d));
+HttpFetcher fakeFetcher(
+  Future<http.Response> Function(http.Request) handler, {
+  List<Duration>? sleeps,
+}) => HttpFetcher(MockClient(handler), sleep: (d) async => sleeps?.add(d));
 
-http.Response json200(String body) => http.Response.bytes(utf8.encode(body), 200,
-    headers: {'content-type': 'application/json'});
+http.Response json200(String body) =>
+    http.Response.bytes(utf8.encode(body), 200, headers: {'content-type': 'application/json'});

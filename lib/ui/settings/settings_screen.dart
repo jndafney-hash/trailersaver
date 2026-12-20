@@ -18,6 +18,7 @@ import '../../services/offline_sync.dart';
 import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
+import '../controller_navigation.dart';
 import 'offline_screen.dart';
 import '../../platform/app_home.dart';
 import '../../platform/winhanced_links.dart';
@@ -545,7 +546,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
                   'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
                   'any other key or button stops. In this menu a controller works too: D-pad to '
-                  'move, Ⓐ to choose, Ⓑ to go back, ☰ Start to play.',
+                  'move, Ⓐ to choose, Ⓑ to go back, LB / RB to jump between categories, '
+                  '☰ Start to play.',
                   style: theme.textTheme.bodyMedium,
                 ),
                 if (widget.error != null) ...[
@@ -1199,7 +1201,7 @@ class _Section {
   const _Section(this.icon, this.title, this.summary, this.build);
 }
 
-class _SectionTile extends StatelessWidget {
+class _SectionTile extends StatefulWidget {
   final IconData icon;
   final String title;
   final String subtitle;
@@ -1213,12 +1215,34 @@ class _SectionTile extends StatelessWidget {
   });
 
   @override
+  State<_SectionTile> createState() => _SectionTileState();
+}
+
+class _SectionTileState extends State<_SectionTile> {
+  /// For LB/RB (controller_navigation.dart).
+  final _focus = FocusNode(debugLabel: 'settings category');
+
+  @override
+  void initState() {
+    super.initState();
+    MenuSections.headers.add(_focus);
+  }
+
+  @override
+  void dispose() {
+    MenuSections.headers.remove(_focus);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ListTile(
-    leading: Icon(icon),
-    title: Text(title),
-    subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+    focusNode: _focus,
+    leading: Icon(widget.icon),
+    title: Text(widget.title),
+    subtitle: Text(widget.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
     trailing: const Icon(Icons.chevron_right),
-    onTap: onTap,
+    onTap: widget.onTap,
   );
 }
 

@@ -35,5 +35,5 @@ enum AppearanceMode {
 }
 
 ThemeData buildTheme(AccentColor accent, Brightness brightness) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: accent.color, brightness: brightness),
-    );
+  colorScheme: ColorScheme.fromSeed(seedColor: accent.color, brightness: brightness),
+);

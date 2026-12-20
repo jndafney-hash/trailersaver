@@ -46,7 +46,7 @@ class Catalog extends ChangeNotifier {
   /// Games the user hid ([Game.key]): never played.
   final Set<String> excludedKeys;
 
-    /// Battery saver: once there are enough trailers to keep shuffling,
+  /// Battery saver: once there are enough trailers to keep shuffling,
   /// stop looking up more (saves network and battery; resumes next time).
   final bool Function()? holdLookups;
   static const enoughWhenSaving = 25;
@@ -62,7 +62,7 @@ class Catalog extends ChangeNotifier {
     this.onlyKeys,
     this.excludedKeys = const {},
     this.savedTrailer,
-      this.holdLookups,
+    this.holdLookups,
     Random? random,
   }) : _random = random ?? Random();
 
