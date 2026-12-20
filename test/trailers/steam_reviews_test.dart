@@ -24,4 +24,28 @@ void main() {
     );
     expect(SteamRating.fromCache(const <String, Object?>{}), isNull);
   });
+
+  test('genres and year from appdetails', () {
+    final d = SteamDetails.fromAppDetails('620', {
+      '620': {
+        'success': true,
+        'data': {
+          'genres': [
+            {'id': '1', 'description': 'Action'},
+            {'id': '25', 'description': 'Adventure'},
+            {'id': '9', 'description': 'Puzzle'},
+          ],
+          'release_date': {'coming_soon': false, 'date': '18 Apr, 2011'},
+        },
+      },
+    })!;
+    expect(d.label, 'Action, Adventure · 2011');
+    expect(SteamDetails.fromCache(d.toJson())!.label, d.label);
+    expect(
+      SteamDetails.fromAppDetails('1', {
+        '1': {'success': false},
+      }),
+      isNull,
+    );
+  });
 }

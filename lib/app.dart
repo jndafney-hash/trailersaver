@@ -435,6 +435,14 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     return _reviews.ratingFor(id);
   }
 
+  Future<SteamDetails?> _detailsFor(Game game) async {
+    final id = game.store == Store.steam
+        ? game.id
+        : SteamSearchTrailerProvider.cachedAppId(_s.steamMatchCache, game);
+    if (id == null || int.tryParse(id) == null) return null;
+    return _reviews.detailsFor(id);
+  }
+
   /// View + Menu during trailers: back to settings. As a screensaver there
   /// are no settings in this copy, so open the normal app, then close.
   Future<void> _openSettings() async {
@@ -491,6 +499,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               onLaunched: _quitAfterLaunch,
               onOpenSettings: widget.extraCopy ? null : _openSettings,
               rating: _ratingFor,
+              details: _detailsFor,
               onShowGamesChanged: (mode) {
                 final s = (_settings ?? settings).copyWith(showGames: mode.name);
                 _settings = s;

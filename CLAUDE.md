@@ -162,10 +162,17 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   name, system, Steam rating (`trailers/steam_store/steam_reviews.dart`,
   appreviews `query_summary`, cached 7 d; non-Steam games use the cached
   Steam title match, no extra search). Button hints show for the first 6 s.
+  Also genres + release year (`SteamDetails`, saved by the trailer lookup's
+  appdetails answer as `details:<id>`, else fetched; cached 30 d).
   HowLongToBeat has no public API: not added.
+- Skip openings: if a trailer started part-way in fails, it is tried once
+  more from the start before being skipped.
 - Pressing Ⓐ shows `_LaunchCard` ("Starting X…" + spinner) at once; the
-  trailer keeps playing until the game's window appears (wait 60 s for
-  play, 20 s for install pages). After 10 s it adds "Ⓑ closes TrailerSaver";
+  trailer keeps playing until the game's window appears. Games: 12 s shown,
+  then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
+  the game's window to the front when it appears (install pages: 20/30 s).
+  `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the
+  open windows when none appears (to diagnose). After 10 s it adds "Ⓑ closes TrailerSaver";
   a stop press (> 1.5 s after Ⓐ) calls `AppWindow.stopWaiting()`.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the

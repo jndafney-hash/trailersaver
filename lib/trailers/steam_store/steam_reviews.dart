@@ -36,6 +36,41 @@ class SteamRating {
       : null;
 }
 
+/// Genres and release year from Steam's appdetails.
+class SteamDetails {
+  final List<String> genres;
+  final int? year;
+  const SteamDetails(this.genres, this.year);
+
+  /// "Action, Adventure · 2019" (empty when nothing is known).
+  String get label =>
+      [if (genres.isNotEmpty) genres.take(2).join(', '), if (year != null) '$year'].join(' · ');
+
+  static SteamDetails? fromAppDetails(String appId, Object? json) {
+    final app = json is Map ? json[appId] : null;
+    if (app is! Map || app['success'] != true) return null;
+    final data = app['data'];
+    if (data is! Map) return null;
+    final genres = [
+      for (final g in (data['genres'] is List ? data['genres'] as List : const []))
+        if (g is Map && g['description'] is String) g['description'] as String,
+    ];
+    final date = data['release_date'];
+    final text = date is Map ? date['date'] : null;
+    final year = text is String
+        ? int.tryParse(RegExp(r'(19|20)\d\d').firstMatch(text)?[0] ?? '')
+        : null;
+    return SteamDetails(genres, year);
+  }
+
+  Map<String, Object?> toJson() => {'g': genres, if (year != null) 'y': year};
+  static SteamDetails? fromCache(Object? v) => v is Map && v['g'] is List
+      ? SteamDetails([for (final g in v['g'] as List) '$g'], (v['y'] as num?)?.toInt())
+      : null;
+
+  static String cacheKey(String appId) => 'details:$appId';
+}
+
 /// Looks up (and caches for a week) Steam review summaries. Goes through
 /// the shared store rate limiter like every other Steam store request.
 class SteamReviews {
@@ -65,6 +100,27 @@ class SteamReviews {
         return rating;
       case Err():
         return SteamRating.fromCache(cache.getStale(_key(appId)));
+    }
+  }
+
+  /// Genres and year: from what the trailer lookup already saved, else one
+  /// appdetails request (cached a month).
+  Future<SteamDetails?> detailsFor(String appId) async {
+    final key = SteamDetails.cacheKey(appId);
+    final hit = cache.get(key, const Duration(days: 30));
+    if (hit != null) return SteamDetails.fromCache(hit);
+    final uri = Uri.https('store.steampowered.com', '/api/appdetails', {
+      'appids': appId,
+      'l': 'english',
+    });
+    final response = await fetcher.getJson(uri, limiter: limiter, forbiddenIsRateLimit: true);
+    switch (response) {
+      case Ok(:final value):
+        final details = SteamDetails.fromAppDetails(appId, value);
+        cache.put(key, details?.toJson() ?? const <String, Object?>{});
+        return details;
+      case Err():
+        return SteamDetails.fromCache(cache.getStale(key));
     }
   }
 }

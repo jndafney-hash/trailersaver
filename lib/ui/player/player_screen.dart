@@ -69,6 +69,9 @@ class PlayerScreen extends StatefulWidget {
   /// Steam review summary for the info card (null: unknown / not on Steam).
   final Future<SteamRating?> Function(Game)? rating;
 
+  /// Genres and release year for the info card.
+  final Future<SteamDetails?> Function(Game)? details;
+
   const PlayerScreen({
     super.key,
     required this.catalog,
@@ -86,6 +89,7 @@ class PlayerScreen extends StatefulWidget {
     this.onOpenSettings,
     this.onShowGamesChanged,
     this.rating,
+    this.details,
   });
 
   @override
@@ -158,6 +162,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// Steam rating of the game on screen, for the info card.
   SteamRating? _rating;
+  SteamDetails? _details;
 
   /// Which games play (D-pad up/down switches).
   late ShowGames _showGames = ShowGames.byName(widget.settings.showGames);
@@ -462,7 +467,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return null;
   }
 
-  void _show(PlayableEntry entry, Trailer trailer) {
+  bool _skippedIntro = false;
+  bool _retriedFromStart = false;
+
+  void _show(PlayableEntry entry, Trailer trailer, {bool fromStart = false}) {
+    if (!fromStart) _retriedFromStart = false;
     _stallTimer?.cancel();
     final gen = ++_generation;
     setState(() {
@@ -470,7 +479,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _currentTrailer = trailer;
       _overlayVisible = true;
       _rating = null;
+      _details = null;
     });
+    final details = widget.details;
+    if (details != null) {
+      details(entry.game)
+          .then((d) {
+            if (gen == _generation && mounted && d != null) setState(() => _details = d);
+          })
+          .catchError((Object _) {});
+    }
     final rating = widget.rating;
     if (rating != null) {
       rating(entry.game)
@@ -500,15 +518,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final wasShowing = !_dark;
     _goDark(_fadeOut);
     if (!wasShowing) {
-      _open(entry, trailer, gen, saving);
+      _open(entry, trailer, gen, saving, fromStart);
     } else {
       Timer(_fadeOut, () {
-        if (gen == _generation && mounted) _open(entry, trailer, gen, saving);
+        if (gen == _generation && mounted) _open(entry, trailer, gen, saving, fromStart);
       });
     }
   }
 
-  Future<void> _open(PlayableEntry entry, Trailer trailer, int gen, bool saving) async {
+  Future<void> _open(
+    PlayableEntry entry,
+    Trailer trailer,
+    int gen,
+    bool saving, [
+    bool fromStart = false,
+  ]) async {
     final key = entry.game.key;
     if (_isSaved(entry) && (widget.offline.pathFor(key)?.endsWith('.m3u8') ?? false)) {
       // Older saves are many pieces: join them into one file first.
@@ -531,7 +555,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     // Skip slow openings (logos, black) and start quiet: the sound fades
     // in with the picture.
-    final skip = widget.settings.skipIntroSeconds;
+    final skip = fromStart ? 0 : widget.settings.skipIntroSeconds;
+    _skippedIntro = skip > 0;
     if (native is NativePlayer) {
       await native
           .setProperty('start', skip > 0 ? '$skip' : 'none')
@@ -550,6 +575,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _skipCurrent() {
+    // Started part-way in (skip openings) and it didn't play: some files
+    // can't start mid-way. Try once more from the beginning first.
+    final entry = _current, trailer = _currentTrailer;
+    if (_skippedIntro && !_retriedFromStart && entry != null && trailer != null) {
+      _retriedFromStart = true;
+      AppLog.note('  Trying again from the beginning');
+      _show(entry, trailer, fromStart: true);
+      return;
+    }
     final source = _currentSource;
     if (source != null) _badUrls.add(source);
     _playNext();
@@ -612,7 +646,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
         // shaders...); store pages are quicker.
         await AppWindow.handOverAfterLaunch(
           beforeHide: _player.pause,
-          wait: Duration(seconds: game.action == LaunchAction.play ? 60 : 20),
+          wait: Duration(seconds: game.action == LaunchAction.play ? 120 : 30),
+          visibleWait: Duration(seconds: game.action == LaunchAction.play ? 12 : 20),
         );
         widget.onLaunched();
       case Err(:final failure):
@@ -828,7 +863,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
                 if (!_online && _current != null) const _OfflineBadge(),
                 if (_current != null && _launching == null)
-                  _TitleOverlay(game: _current!.game, showHints: _overlayVisible, rating: _rating),
+                  _TitleOverlay(
+                    game: _current!.game,
+                    showHints: _overlayVisible,
+                    rating: _rating,
+                    details: _details,
+                  ),
                 if (_launching != null) _LaunchCard(text: _launching!),
                 if (_current != null)
                   _CornerTags(
@@ -954,7 +994,8 @@ class _TitleOverlay extends StatelessWidget {
   /// card (name, system, rating) stays while it plays.
   final bool showHints;
   final SteamRating? rating;
-  const _TitleOverlay({required this.game, required this.showHints, this.rating});
+  final SteamDetails? details;
+  const _TitleOverlay({required this.game, required this.showHints, this.rating, this.details});
 
   String get _hint => switch (game.action) {
     LaunchAction.play => 'Ⓐ play',
@@ -1014,6 +1055,13 @@ class _TitleOverlay extends StatelessWidget {
                           style: const TextStyle(color: Colors.white, fontSize: 13),
                         ),
                       ),
+                      if (details != null && details!.label.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          details!.label,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
                       if (rating != null) ...[
                         const SizedBox(width: 10),
                         const Icon(Icons.thumb_up_alt_outlined, color: Colors.white70, size: 15),
