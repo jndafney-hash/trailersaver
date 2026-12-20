@@ -225,14 +225,24 @@ class AppWindow {
     return 1;
   }
 
-  /// Visible, titled top-level windows of other programs, front first.
+  /// Windows can run a screensaver on its own separate desktop ("screen"):
+  /// from there none of the user's windows can be seen or brought to the
+  /// front. Then [_desktop] is the user's normal desktop, opened read-only,
+  /// so the launched game's window can at least be noticed (0 = ours).
+  static int _desktop = 0;
+
+  /// Raw windows counted by the last listing, before any filtering (log).
+  static int _rawCount = 0;
+
+  /// Visible, titled top-level windows of other programs, front first, on
+  /// [_desktop] (or our own desktop).
   static List<(int, String)> _otherWindows() {
     final user32 = DynamicLibrary.open('user32.dll');
-    final enumWindows = user32
+    final enumDesktop = user32
         .lookupFunction<
-          Int32 Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, IntPtr),
-          int Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, int)
-        >('EnumWindows');
+          Int32 Function(IntPtr, Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, IntPtr),
+          int Function(int, Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, int)
+        >('EnumDesktopWindows');
     final visible = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
       'IsWindowVisible',
     );
@@ -250,7 +260,12 @@ class AppWindow {
           int Function(int, Pointer<Uint32>)
         >('GetWindowThreadProcessId');
     _enumerated.clear();
-    enumWindows(Pointer.fromFunction<Int32 Function(IntPtr, IntPtr)>(_collect, 0), 0);
+    enumDesktop(
+      _desktop == 0 ? _ownDesktop() : _desktop,
+      Pointer.fromFunction<Int32 Function(IntPtr, IntPtr)>(_collect, 0),
+      0,
+    );
+    _rawCount = _enumerated.length;
     final out = <(int, String)>[];
     final pidOut = calloc<Uint32>();
     final buf = calloc<Uint16>(256).cast<Utf16>();
@@ -271,15 +286,86 @@ class AppWindow {
     return out;
   }
 
+  /// The desktop TrailerSaver's window is on.
+  static int _ownDesktop() {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final threadDesktop = user32.lookupFunction<IntPtr Function(Uint32), int Function(int)>(
+      'GetThreadDesktop',
+    );
+    final currentThread = kernel32.lookupFunction<Uint32 Function(), int Function()>(
+      'GetCurrentThreadId',
+    );
+    return threadDesktop(currentThread());
+  }
+
+  /// A desktop's name ("Default" is the user's normal one).
+  static String _desktopName(int desktop) {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final info = user32
+        .lookupFunction<
+          Int32 Function(IntPtr, Int32, Pointer<Utf16>, Uint32, Pointer<Uint32>),
+          int Function(int, int, Pointer<Utf16>, int, Pointer<Uint32>)
+        >('GetUserObjectInformationW');
+    const uoiName = 2;
+    final buf = calloc<Uint16>(128).cast<Utf16>();
+    final needed = calloc<Uint32>();
+    try {
+      return info(desktop, uoiName, buf, 256, needed) != 0 ? buf.toDartString() : '?';
+    } finally {
+      calloc.free(buf);
+      calloc.free(needed);
+    }
+  }
+
+  /// If we're on a separate desktop, opens the user's normal one to watch.
+  static void _findUserDesktop() {
+    if (_desktop != 0) return;
+    final name = _desktopName(_ownDesktop());
+    if (name.toLowerCase() == 'default') {
+      AppLog.note('  On the normal desktop');
+      return;
+    }
+    final user32 = DynamicLibrary.open('user32.dll');
+    final open = user32
+        .lookupFunction<
+          IntPtr Function(Pointer<Utf16>, Uint32, Int32, Uint32),
+          int Function(Pointer<Utf16>, int, int, int)
+        >('OpenDesktopW');
+    const readObjects = 0x0001, enumerate = 0x0040;
+    final def = 'Default'.toNativeUtf16();
+    try {
+      _desktop = open(def, 0, 0, readObjects | enumerate);
+    } finally {
+      calloc.free(def);
+    }
+    AppLog.note(
+      '  On a separate desktop ("$name"); '
+      '${_desktop == 0 ? 'can\'t see the normal one' : 'watching the normal one'}',
+    );
+  }
+
+  /// True when TrailerSaver is on its own desktop: the launched game
+  /// appears on the user's normal one, which only comes back once
+  /// TrailerSaver closes.
+  static bool get _separateDesktop => _desktop != 0;
+
   /// Call right before launching: remembers which windows were already open,
   /// and (while TrailerSaver is in front) lets whatever starts next take the
   /// front itself, so a game doesn't open hidden behind other windows.
   static void noteWindowsBeforeLaunch() {
     if (!Platform.isWindows) return;
     try {
+      _findUserDesktop();
+    } catch (e) {
+      AppLog.note('  Couldn\'t check the desktop: $e');
+    }
+    try {
       _windowsBefore = {for (final (h, _) in _otherWindows()) h};
-    } catch (_) {
+      AppLog.note('  ${_windowsBefore.length} other windows open ($_rawCount in all)');
+    } catch (e) {
       _windowsBefore = {};
+      AppLog.note('  Couldn\'t list windows: $e');
     }
     try {
       const asfwAny = -1;
@@ -336,6 +422,12 @@ class AppWindow {
         if (target != null) break;
         final now = DateTime.now();
         if (!now.isBefore(until)) break;
+        if (_separateDesktop && !now.isBefore(shownUntil)) {
+          // Hiding wouldn't uncover the user's desktop: only closing does.
+          _logWindows('  No game window after ${now.difference(start).inSeconds} s');
+          AppLog.note('  Closing so the normal desktop (and the game) comes back');
+          return;
+        }
         if (!hidden && !now.isBefore(shownUntil)) {
           _logWindows('  No game window after ${now.difference(start).inSeconds} s');
           AppLog.note('  Hiding TrailerSaver and still watching for it');
@@ -357,8 +449,10 @@ class AppWindow {
       }
       AppLog.note(
         '  New window after ${DateTime.now().difference(start).inSeconds} s: '
-        '"${target.$2}"; putting it in front',
+        '"${target.$2}"; ${_separateDesktop ? 'closing so it shows' : 'putting it in front'}',
       );
+      // On a separate desktop, closing TrailerSaver is what shows it.
+      if (_separateDesktop) return;
       if (!hidden) await hide();
       _bringToFront(target.$1);
       // Give Windows a moment before our window is destroyed.
@@ -375,7 +469,7 @@ class AppWindow {
   static void _logWindows(String why) {
     try {
       final all = _otherWindows();
-      AppLog.note('$why. ${all.length} other windows open; first ones:');
+      AppLog.note('$why. ${all.length} other windows open ($_rawCount in all); first ones:');
       for (final (h, title) in all.take(8)) {
         AppLog.note('    ${_windowsBefore.contains(h) ? '' : '[new] '}$title');
       }

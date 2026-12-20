@@ -170,8 +170,17 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   half-library's worth while others are left (`ShuffleQueue.nextWhereAnyRound`).
   Start waits 2.5 s (or 400 games).
 - Build 54 (window listing via FindWindowExW, direct ShowWindow hide, shuffle)
-  stopped the screensaver starting on the user's PC and was reverted; the
-  launch-to-front fixes are to be redone separately.
+  stopped the screensaver starting on the user's PC and was reverted. Most
+  likely cause: it awaited `RecentStore.load()` in `_start` (the window
+  changes only touched the launch/hide path); build 56 loads it unawaited.
+- Launch window watching (build 60): the listing saw "0 other windows" on the
+  user's PC. Theory: Windows ran the screensaver on its own desktop, where
+  the user's windows can't be seen or brought forward. Before launching,
+  `_findUserDesktop` logs the desktop name; if it isn't "Default" the
+  normal desktop is opened read-only (`OpenDesktopW`) and watched with
+  `EnumDesktopWindows`. There, a new window (or `visibleWait` passing) just
+  closes TrailerSaver, since only that brings the normal desktop back. Log
+  shows "N other windows open (M in all)" to check the theory.
 - Skip openings: if a trailer started part-way in fails, it is tried once
   more from the start before being skipped.
 - Pressing Ⓐ shows `_LaunchCard` ("Starting X…" + spinner) at once; the
