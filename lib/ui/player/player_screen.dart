@@ -22,6 +22,7 @@ import '../../services/offline_store.dart';
 import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
 import '../../services/shuffle_queue.dart';
+import '../../trailers/steam_store/steam_reviews.dart';
 
 /// Fullscreen shuffled trailers. Enter / controller A / click launches the
 /// game on screen; left/right (arrows, D-pad, bumpers) move between
@@ -65,6 +66,9 @@ class PlayerScreen extends StatefulWidget {
   /// Which games play was switched during trailers (to remember it).
   final void Function(ShowGames)? onShowGamesChanged;
 
+  /// Steam review summary for the info card (null: unknown / not on Steam).
+  final Future<SteamRating?> Function(Game)? rating;
+
   const PlayerScreen({
     super.key,
     required this.catalog,
@@ -81,6 +85,7 @@ class PlayerScreen extends StatefulWidget {
     required this.onLaunched,
     this.onOpenSettings,
     this.onShowGamesChanged,
+    this.rating,
   });
 
   @override
@@ -145,6 +150,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _toastTimer;
   Offset? _mouseAnchor;
   bool _leaving = false;
+
+  /// Shown while a launch is under way ("Starting Figment…").
+  String? _launching;
+  DateTime? _launchedAt;
+  Timer? _launchSlowTimer;
+
+  /// Steam rating of the game on screen, for the info card.
+  SteamRating? _rating;
 
   /// Which games play (D-pad up/down switches).
   late ShowGames _showGames = ShowGames.byName(widget.settings.showGames);
@@ -456,7 +469,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _current = entry;
       _currentTrailer = trailer;
       _overlayVisible = true;
+      _rating = null;
     });
+    final rating = widget.rating;
+    if (rating != null) {
+      rating(entry.game)
+          .then((r) {
+            if (gen == _generation && mounted && r != null) setState(() => _rating = r);
+          })
+          .catchError((Object _) {});
+    }
     _overlayTimer?.cancel();
     _overlayTimer = Timer(_overlayDuration, () {
       if (mounted) setState(() => _overlayVisible = false);
@@ -536,6 +558,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _launch() async {
     final entry = _current;
     if (entry == null || _leaving || _inGrace) {
+      if (_launching == null) {
+        _showToast(
+          entry == null
+              ? 'No game on screen yet'
+              : _inGrace
+              ? 'Just starting up. Press Ⓐ again in a moment'
+              : 'One moment…',
+        );
+      }
       AppLog.note(
         'Play pressed but ignored (${entry == null
             ? 'no game on screen'
@@ -546,6 +577,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     _leaving = true;
+    final game = entry.game;
+    setState(() {
+      _launching = switch (game.action) {
+        LaunchAction.play => 'Starting ${game.title}…',
+        LaunchAction.install => 'Opening the install page for ${game.title}…',
+        LaunchAction.openInWinhanced => 'Opening Winhanced…',
+      };
+      _launchedAt = DateTime.now();
+    });
+    _launchSlowTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && _launching != null) {
+        setState(() => _launching = '${_launching!}\nStill starting. Ⓑ closes TrailerSaver');
+      }
+    });
     AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
     AppWindow.noteWindowsBeforeLaunch();
     var result = await widget.launcher.launch(entry.game.launch);
@@ -563,10 +608,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
       case Ok():
         // The trailer keeps playing until the launched window (game,
         // install page) appears; then it stops and that window takes over.
-        await AppWindow.handOverAfterLaunch(beforeHide: _player.pause);
+        // Games can take a while to open their window (Steam starting,
+        // shaders...); store pages are quicker.
+        await AppWindow.handOverAfterLaunch(
+          beforeHide: _player.pause,
+          wait: Duration(seconds: game.action == LaunchAction.play ? 60 : 20),
+        );
         widget.onLaunched();
       case Err(:final failure):
         _leaving = false;
+        _launchSlowTimer?.cancel();
+        setState(() => _launching = null);
         setState(() => _notice = failure.message);
         Timer(const Duration(seconds: 5), () {
           if (mounted) setState(() => _notice = null);
@@ -641,6 +693,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // One press can arrive twice from different sources (a controller seen
     // twice in Xbox mode/Winhanced, or as a key and a button) meaning two
     // things, e.g. "next" and "stop". Any real command next to a stop wins.
+    if (command == PlayerCommand.exit && _launching != null) {
+      // Waiting for the game's window: a stop button closes TrailerSaver
+      // now (not the echo of the Ⓐ press itself).
+      final since = now.difference(_launchedAt ?? now);
+      if (since > const Duration(milliseconds: 1500)) {
+        AppLog.note('Stop pressed while the game starts ($from)');
+        AppWindow.stopWaiting();
+      }
+      return;
+    }
     if (command == PlayerCommand.exit && !_timedOut) {
       if (now.difference(_lastAction) < const Duration(milliseconds: 400)) {
         AppLog.note('Ignored stop ($from) right after another button');
@@ -704,6 +766,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _overlayTimer?.cancel();
     _playLimitTimer?.cancel();
     _toastTimer?.cancel();
+    _launchSlowTimer?.cancel();
     _onlineTimer?.cancel();
     _player.dispose();
     super.dispose();
@@ -761,7 +824,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
                 if (!_online && _current != null) const _OfflineBadge(),
-                if (_current != null) _TitleOverlay(game: _current!.game, visible: _overlayVisible),
+                if (_current != null && _launching == null)
+                  _TitleOverlay(game: _current!.game, showHints: _overlayVisible, rating: _rating),
+                if (_launching != null) _LaunchCard(text: _launching!),
                 if (_current != null)
                   _CornerTags(
                     game: _current!.game,
@@ -881,66 +946,129 @@ class _Toast extends StatelessWidget {
 /// few seconds, comes back when the trailer changes.
 class _TitleOverlay extends StatelessWidget {
   final Game game;
-  final bool visible;
-  const _TitleOverlay({required this.game, required this.visible});
+
+  /// The button hints show for a few seconds per trailer; the rest of the
+  /// card (name, system, rating) stays while it plays.
+  final bool showHints;
+  final SteamRating? rating;
+  const _TitleOverlay({required this.game, required this.showHints, this.rating});
 
   String get _hint => switch (game.action) {
-    LaunchAction.play => 'Enter / Ⓐ to play',
-    LaunchAction.install => 'Enter / Ⓐ to install',
-    LaunchAction.openInWinhanced => 'Enter / Ⓐ to open in Winhanced',
+    LaunchAction.play => 'Ⓐ play',
+    LaunchAction.install => 'Ⓐ install',
+    LaunchAction.openInWinhanced => 'Ⓐ open in Winhanced',
   };
 
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    const anim = Duration(milliseconds: 400);
+    final rating = this.rating;
     return Positioned(
-      left: 48,
-      bottom: 48,
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: const Duration(milliseconds: 600),
+      left: 40,
+      bottom: 40,
+      child: IgnorePointer(
         child: ClipRRect(
           // Clip instead of borderRadius: rounded corners can't be combined
           // with a one-sided border.
           borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: AnimatedContainer(
+            duration: anim,
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: showHints ? 12 : 8),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.6),
+              color: Colors.black.withValues(alpha: showHints ? 0.6 : 0.45),
               border: Border(left: BorderSide(color: accent, width: 4)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  game.title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w600,
+            child: AnimatedSize(
+              duration: anim,
+              alignment: Alignment.bottomLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedDefaultTextStyle(
+                    duration: anim,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: showHints ? 26 : 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    child: Text(game.title),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.25),
-                    border: Border.all(color: accent),
-                    borderRadius: BorderRadius.circular(4),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.25),
+                          border: Border.all(color: accent),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          game.systemLabel,
+                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                        ),
+                      ),
+                      if (rating != null) ...[
+                        const SizedBox(width: 10),
+                        const Icon(Icons.thumb_up_alt_outlined, color: Colors.white70, size: 15),
+                        const SizedBox(width: 4),
+                        Text(
+                          rating.label,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
+                    ],
                   ),
-                  child: Text(
-                    game.systemLabel,
-                    style: const TextStyle(color: Colors.white, fontSize: 14, letterSpacing: 0.5),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favorite',
-                  style: const TextStyle(color: Colors.white70, fontSize: 16),
-                ),
-              ],
+                  if (showHints) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '$_hint  ·  ◀ ▶ browse  ·  ▲ ▼ which games  ·  Ⓨ favorite',
+                      style: const TextStyle(color: Colors.white70, fontSize: 15),
+                    ),
+                  ],
+                ],
+              ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown the moment Ⓐ is pressed, until the game or install page appears.
+class _LaunchCard extends StatelessWidget {
+  final String text;
+  const _LaunchCard({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Positioned(
+      left: 40,
+      bottom: 40,
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.75),
+            border: Border.all(color: accent, width: 2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 3, color: accent),
+              ),
+              const SizedBox(width: 14),
+              Text(text, style: const TextStyle(color: Colors.white, fontSize: 20, height: 1.4)),
+            ],
           ),
         ),
       ),

@@ -158,7 +158,15 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - Fullscreen, cursor hidden, black background, shuffled trailers back to back.
 - **Muted by default.** A "Sound" toggle (plus volume) in settings turns
   audio on; the choice is remembered between runs.
-- Overlay: game title + "Press Enter to play" for a few seconds at clip start.
+- Info card (`_TitleOverlay`, bottom-left) stays while a trailer plays:
+  name, system, Steam rating (`trailers/steam_store/steam_reviews.dart`,
+  appreviews `query_summary`, cached 7 d; non-Steam games use the cached
+  Steam title match, no extra search). Button hints show for the first 6 s.
+  HowLongToBeat has no public API: not added.
+- Pressing Ⓐ shows `_LaunchCard` ("Starting X…" + spinner) at once; the
+  trailer keeps playing until the game's window appears (wait 60 s for
+  play, 20 s for install pages). After 10 s it adds "Ⓑ closes TrailerSaver";
+  a stop press (> 1.5 s after Ⓐ) calls `AppWindow.stopWaiting()`.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the
   `gamepads` plugin via `platform/controller.dart`.

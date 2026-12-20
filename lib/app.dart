@@ -9,6 +9,8 @@ import 'core/cache/json_cache.dart';
 import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
 import 'core/library_source.dart';
+import 'core/models/game.dart';
+import 'core/models/store.dart';
 
 import 'package:flutter/services.dart' show KeyDownEvent, rootBundle;
 
@@ -39,6 +41,7 @@ import 'sources/steam/steam_library_source.dart';
 import 'sources/steam/steam_local_library.dart';
 import 'sources/winhanced/winhanced_db.dart';
 import 'sources/winhanced/winhanced_library_source.dart';
+import 'trailers/steam_store/steam_reviews.dart';
 import 'trailers/steam_store/steam_search_trailer_provider.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
 import 'ui/app_theme.dart';
@@ -414,6 +417,22 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     }
   }
 
+  late final _reviews = SteamReviews(
+    fetcher: _s.fetcher,
+    cache: _s.steamTrailerCache,
+    limiter: _s.steamStoreLimiter,
+  );
+
+  /// Steam rating for the info card: Steam games by id, others by the Steam
+  /// match found for their trailer (no extra searching).
+  Future<SteamRating?> _ratingFor(Game game) async {
+    final id = game.store == Store.steam
+        ? game.id
+        : SteamSearchTrailerProvider.cachedAppId(_s.steamMatchCache, game);
+    if (id == null || int.tryParse(id) == null) return null;
+    return _reviews.ratingFor(id);
+  }
+
   /// View + Menu during trailers: back to settings. As a screensaver there
   /// are no settings in this copy, so open the normal app, then close.
   Future<void> _openSettings() async {
@@ -469,6 +488,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               onExit: _stop,
               onLaunched: _quitAfterLaunch,
               onOpenSettings: widget.extraCopy ? null : _openSettings,
+              rating: _ratingFor,
               onShowGamesChanged: (mode) {
                 final s = (_settings ?? settings).copyWith(showGames: mode.name);
                 _settings = s;

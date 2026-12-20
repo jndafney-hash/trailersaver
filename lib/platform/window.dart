@@ -285,6 +285,7 @@ class AppWindow {
   }) async {
     if (_handedOver) return;
     _handedOver = true;
+    _stopWaiting = false;
     var stopped = false;
     Future<void> stop() async {
       if (stopped) return;
@@ -298,12 +299,16 @@ class AppWindow {
       if (!Platform.isWindows) return;
       final until = DateTime.now().add(wait);
       (int, String)? target;
-      while (target == null && DateTime.now().isBefore(until)) {
+      while (target == null && DateTime.now().isBefore(until) && !_stopWaiting) {
         await Future<void>.delayed(const Duration(milliseconds: 250));
         target = _otherWindows().where((w) => !_windowsBefore.contains(w.$1)).firstOrNull;
       }
       if (target == null) {
-        AppLog.note('  No new window appeared; closing');
+        AppLog.note(
+          _stopWaiting
+              ? '  Stopped waiting (button pressed); closing'
+              : '  No new window appeared in ${wait.inSeconds} s; closing',
+        );
         return;
       }
       AppLog.note('  New window: "${target.$2}"; putting it in front');
@@ -322,6 +327,10 @@ class AppWindow {
   }
 
   static bool _handedOver = false;
+  static bool _stopWaiting = false;
+
+  /// Ends [handOverAfterLaunch]'s wait now (the user pressed a button).
+  static void stopWaiting() => _stopWaiting = true;
 
   static void _bringToFront(int hwnd) {
     final user32 = DynamicLibrary.open('user32.dll');
