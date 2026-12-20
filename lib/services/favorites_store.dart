@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/models/game.dart';
 
-/// A game on one of the user's lists (favorites, hidden, don't download).
+/// A game the user starred from the player (Ⓨ / F), to look at later.
 class Favorite {
   final String key; // Game.key
   final String title;
@@ -40,24 +40,19 @@ class Favorite {
   }
 }
 
-/// A list of games saved on this PC, newest first.
-class GameListStore extends ChangeNotifier {
+/// Favorites, saved on this PC. Newest first. The same kind of list (with
+/// [FavoritesStore.hiddenKey]) keeps the games marked "Don't play".
+class FavoritesStore extends ChangeNotifier {
+  static const hiddenKey = 'hidden.v1';
   final String _prefsKey;
+
+  // ignore: prefer_initializing_formals
+  FavoritesStore({String prefsKey = 'favorites.v1'}) : _prefsKey = prefsKey;
   final List<Favorite> _items = [];
-
-  GameListStore(this._prefsKey);
-
-  /// Games hidden by the user: their trailers never play.
-  GameListStore.hidden() : this('hidden.v1');
-
-  /// Games whose trailer the user deleted: it isn't downloaded again (it
-  /// still streams when online).
-  GameListStore.noDownload() : this('offline.noDownload.v1');
 
   List<Favorite> get items => List.unmodifiable(_items);
   bool contains(String gameKey) => _items.any((f) => f.key == gameKey);
   Set<String> get keys => {for (final f in _items) f.key};
-  bool get isEmpty => _items.isEmpty;
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -71,7 +66,7 @@ class GameListStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds or removes [game]; returns true if it is now on the list.
+  /// Adds or removes [game]; returns true if it is now a favorite.
   Future<bool> toggle(Game game) async {
     await _reload();
     final now = contains(game.key);
@@ -84,23 +79,26 @@ class GameListStore extends ChangeNotifier {
     return !now;
   }
 
-  /// Adds games by key, title and platform (those already on it stay).
-  Future<void> addAll(Iterable<({String key, String title, String system})> games) async {
+  /// Adds games that aren't in the list yet (from the offline screen,
+  /// where only key, title and system are known).
+  Future<void> addAll(Iterable<Favorite> items) async {
     await _reload();
-    final now = DateTime.now();
-    for (final g in games) {
-      if (contains(g.key)) continue;
-      _items.insert(0, Favorite(key: g.key, title: g.title, system: g.system, addedAt: now));
+    for (final f in items) {
+      if (!contains(f.key)) _items.insert(0, f);
     }
     await _save();
   }
 
-  Future<void> remove(String gameKey) => removeAll([gameKey]);
-
   Future<void> removeAll(Iterable<String> gameKeys) async {
     await _reload();
-    final gone = gameKeys.toSet();
-    _items.removeWhere((f) => gone.contains(f.key));
+    final drop = gameKeys.toSet();
+    _items.removeWhere((f) => drop.contains(f.key));
+    await _save();
+  }
+
+  Future<void> remove(String gameKey) async {
+    await _reload();
+    _items.removeWhere((f) => f.key == gameKey);
     await _save();
   }
 
@@ -122,9 +120,4 @@ class GameListStore extends ChangeNotifier {
     await p.setString(_prefsKey, jsonEncode([for (final f in _items) f.toJson()]));
     notifyListeners();
   }
-}
-
-/// Favorites, starred from the player (Ⓨ / F), to look at later.
-class FavoritesStore extends GameListStore {
-  FavoritesStore() : super('favorites.v1');
 }

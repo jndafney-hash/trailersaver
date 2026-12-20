@@ -10,18 +10,20 @@ import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
 import 'core/library_source.dart';
 
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show KeyDownEvent, rootBundle;
 
 import 'platform/android_bridge.dart';
 import 'platform/android_updater.dart';
 import 'platform/app_home.dart';
 import 'platform/app_updater.dart';
+import 'platform/controller.dart';
 import 'platform/extra_monitors.dart';
 import 'platform/monitors.dart';
 import 'platform/power.dart';
 import 'platform/steam_paths.dart';
 import 'platform/winhanced_paths.dart';
 import 'platform/window.dart';
+import 'services/app_log.dart';
 import 'services/catalog.dart';
 import 'services/connectivity.dart';
 import 'services/fallback_library_source.dart';
@@ -29,6 +31,7 @@ import 'services/favorites_store.dart';
 import 'services/launcher.dart';
 import 'services/offline_store.dart';
 import 'services/offline_sync.dart';
+import 'services/player_input.dart';
 import 'services/settings_store.dart';
 import 'services/updates.dart';
 import 'sources/esde/esde_library_source.dart';
@@ -85,10 +88,8 @@ class AppServices {
   static Future<AppServices> create(Directory cacheDir, {bool extraCopy = false}) async {
     final favorites = FavoritesStore();
     await favorites.load();
-    final hidden = GameListStore.hidden();
-    final noDownload = GameListStore.noDownload();
+    final hidden = FavoritesStore(prefsKey: FavoritesStore.hiddenKey);
     await hidden.load();
-    await noDownload.load();
     final client = http.Client();
     final fetcher = HttpFetcher(client);
     final offline = await OfflineStore.open(cacheDir, client, cleanup: !extraCopy);
@@ -105,7 +106,7 @@ class AppServices {
       RateLimiter(Duration(milliseconds: extraCopy ? 5000 : 1600)),
       winhancedLibraryPath(),
       offline,
-      OfflineSync(offline, favorites, hidden: hidden, noDownload: noDownload),
+      OfflineSync(offline, favorites, hidden),
       Updates(
         fetcher: fetcher,
         currentBuild: AppVersion.build,
@@ -288,15 +289,23 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     super.initState();
     Power.startWatching();
     _s.settingsStore.load().then((settings) async {
+      if (widget.screensaverMode) AppLog.note('Settings loaded');
       await _s.findEsde(settings);
       if (!widget.extraCopy) AppHome.settle(settings);
       _s.offlineSync.configure(settings);
       _s.offlineSync.paused = () => AppServices.saving(_settings ?? settings);
       if (!widget.extraCopy) _s.offlineSync.pruneUnwanted(); // unstarred since last time
-      if (!widget.extraCopy) _checkForNewTrailers(settings);
+      // Not as a screensaver: the trailers playing need the bandwidth.
+      if (!widget.extraCopy && !widget.screensaverMode) _checkForNewTrailers(settings);
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
-        if (_s.canStart(settings)) _start(settings);
+        AppLog.note('Libraries checked (can start: ${_s.canStart(settings)})');
+        if (_s.canStart(settings)) {
+          _start(settings);
+        } else {
+          AppLog.note('Screensaver: nothing to play yet (no library found); closing');
+          AppWindow.quit();
+        }
       } else {
         _s.updates.check();
       }
@@ -304,6 +313,12 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   bool _online = true;
+
+  void _quitWaiting(String why) {
+    AppLog.note('Closed while starting: $why');
+    AppWindow.quit();
+  }
+
   final _extra = ExtraMonitors();
   final _scrolled = ValueNotifier<int>(0);
 
@@ -311,8 +326,10 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     if (_catalog != null) return;
     if (!widget.extraCopy) await _s.settingsStore.save(settings);
     _s.offlineSync.configure(settings);
-    // Without internet, only trailers saved on this PC can play.
-    _online = await _s.checkOnline();
+    // Without internet, only trailers saved on this PC can play. Don't wait
+    // long: right after the screen wakes, Wi-Fi can take a while.
+    _online = await _s.checkOnline().timeout(const Duration(seconds: 3), onTimeout: () => false);
+    AppLog.note('Starting trailers (internet: ${_online ? 'yes' : 'no'})');
     final catalog = _s.buildCatalog(settings)..addListener(_onCatalogChanged);
     setState(() {
       _settings = settings;
@@ -418,8 +435,11 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       themeMode: catalog != null
           ? ThemeMode.dark
           : AppearanceMode.byName(settings?.appearanceMode).themeMode,
-      home: settings == null
-          ? const Scaffold(backgroundColor: Colors.black)
+      home: settings == null || (catalog == null && widget.screensaverMode)
+          // As a screensaver, never show settings (they can't be left with
+          // the usual "any button" there): black until the trailers start,
+          // and any input quits.
+          ? _ScreensaverWaiting(active: widget.screensaverMode, onInput: _quitWaiting)
           : catalog != null
           ? PlayerScreen(
               key: ObjectKey(catalog),
@@ -427,6 +447,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               settings: settings,
               launcher: _s.launcher,
               favorites: _s.favorites,
+              hidden: _s.offlineSync.hidden,
               useController: !widget.extraCopy,
               lowPower: () => AppServices.saving(settings),
               offline: _s.offlineStore,
@@ -491,6 +512,76 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
             if (catalog == null) FocusRing(scrolled: _scrolled),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Black screen shown by the screensaver until the trailers start. Any key,
+/// controller button or clear mouse movement (after a short grace) quits,
+/// and so does waiting too long.
+class _ScreensaverWaiting extends StatefulWidget {
+  final bool active;
+  final void Function(String why) onInput;
+
+  const _ScreensaverWaiting({required this.active, required this.onInput});
+
+  @override
+  State<_ScreensaverWaiting> createState() => _ScreensaverWaitingState();
+}
+
+class _ScreensaverWaitingState extends State<_ScreensaverWaiting> {
+  final _started = DateTime.now();
+  StreamSubscription<PlayerCommand>? _pad;
+  Timer? _giveUp;
+  Offset? _mouse;
+  bool _done = false;
+
+  bool get _grace => DateTime.now().difference(_started) < const Duration(milliseconds: 1500);
+
+  void _quit(String why) {
+    if (!widget.active || _done) return;
+    _done = true;
+    widget.onInput(why);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.active) return;
+    _pad = ControllerInput.commands().listen((_) {
+      if (!_grace) _quit('controller');
+    });
+    _giveUp = Timer(const Duration(seconds: 45), () => _quit('trailers did not start in 45 s'));
+  }
+
+  @override
+  void dispose() {
+    _pad?.cancel();
+    _giveUp?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, e) {
+        if (e is KeyDownEvent && !_grace) _quit('key ${e.logicalKey.keyLabel}');
+        return KeyEventResult.handled;
+      },
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (_) => _quit('click'),
+        onPointerHover: (e) {
+          if (_grace) {
+            _mouse = e.position;
+            return;
+          }
+          final from = _mouse ??= e.position;
+          if ((e.position - from).distance > 24) _quit('mouse moved');
+        },
+        child: const ColoredBox(color: Colors.black, child: SizedBox.expand()),
       ),
     );
   }

@@ -17,6 +17,7 @@ class SavedTrailer {
   final String system;
   final String folder; // under OfflineStore.root
   final String entry; // file to play, inside folder
+  final String? audio; // separate sound file, inside folder (saved HLS)
   final String trailerUrl; // Trailer.url it was saved from
   final int bytes;
   final DateTime savedAt;
@@ -27,10 +28,23 @@ class SavedTrailer {
     required this.system,
     required this.folder,
     required this.entry,
+    this.audio,
     required this.trailerUrl,
     required this.bytes,
     required this.savedAt,
   });
+
+  SavedTrailer withFiles(String entry, String? audio, int bytes) => SavedTrailer(
+    key: key,
+    title: title,
+    system: system,
+    folder: folder,
+    entry: entry,
+    audio: audio,
+    trailerUrl: trailerUrl,
+    bytes: bytes,
+    savedAt: savedAt,
+  );
 
   Map<String, Object> toJson() => {
     'key': key,
@@ -38,6 +52,7 @@ class SavedTrailer {
     'system': system,
     'folder': folder,
     'entry': entry,
+    'audio': ?audio,
     'url': trailerUrl,
     'bytes': bytes,
     'savedAt': savedAt.toIso8601String(),
@@ -53,6 +68,7 @@ class SavedTrailer {
       system: '${j['system'] ?? ''}',
       folder: j['folder'] as String,
       entry: j['entry'] as String,
+      audio: j['audio'] is String ? j['audio'] as String : null,
       trailerUrl: '${j['url'] ?? ''}',
       bytes: (j['bytes'] as num?)?.toInt() ?? 0,
       savedAt: DateTime.tryParse('${j['savedAt']}') ?? DateTime(2026),
@@ -75,8 +91,11 @@ class OfflineStore extends ChangeNotifier {
 
   /// [cleanup]: remove leftovers of interrupted downloads. Off for extra
   /// monitor copies, which must not touch the main copy's downloads.
-  static Future<OfflineStore> open(Directory supportDir, http.Client client,
-      {bool cleanup = true}) async {
+  static Future<OfflineStore> open(
+    Directory supportDir,
+    http.Client client, {
+    bool cleanup = true,
+  }) async {
     final store = OfflineStore(
       Directory('${supportDir.path}${Platform.pathSeparator}offline_trailers'),
       client,
@@ -100,8 +119,54 @@ class OfflineStore extends ChangeNotifier {
     return t == null ? null : _join(root.path, t.folder, t.entry);
   }
 
+  /// Full path of [gameKey]'s separate sound file, if it has one.
+  String? audioPathFor(String gameKey) {
+    final t = _index[gameKey];
+    final a = t?.audio;
+    return t == null || a == null ? null : _join(root.path, t.folder, a);
+  }
+
+  /// Trailers the user deleted one by one: not downloaded again until
+  /// they say so. Kept next to the trailers folder (a full wipe clears it
+  /// too, see [wipe]).
+  final Set<String> _deleted = {};
+  File get _deletedFile => File(_join(root.parent.path, 'offline_deleted.json'));
+
+  bool isDeleted(String gameKey) => _deleted.contains(gameKey);
+
+  /// Deletes these games' saved trailers and keeps them from downloading
+  /// again.
+  Future<void> deleteGames(Set<String> gameKeys) async {
+    _deleted.addAll(gameKeys);
+    await _saveDeleted();
+    await removeWhere((t) => gameKeys.contains(t.key));
+    notifyListeners();
+  }
+
+  /// Lets deleted games download again.
+  Future<void> allowAgain(Set<String> gameKeys) async {
+    _deleted.removeAll(gameKeys);
+    await _saveDeleted();
+    notifyListeners();
+  }
+
+  Future<void> _saveDeleted() async {
+    try {
+      await _deletedFile.writeAsString(jsonEncode(_deleted.toList()));
+    } catch (e) {
+      log('Could not save the deleted trailers list', error: e);
+    }
+  }
+
   Future<void> _load({bool cleanup = true}) async {
     _index.clear();
+    try {
+      if (await _deletedFile.exists()) {
+        _deleted
+          ..clear()
+          ..addAll((jsonDecode(await _deletedFile.readAsString()) as List).whereType<String>());
+      }
+    } catch (_) {}
     try {
       if (await _indexFile.exists()) {
         final list = jsonDecode(await _indexFile.readAsString()) as List;
@@ -153,9 +218,18 @@ class OfflineStore extends ChangeNotifier {
       if (await partial.exists()) await partial.delete(recursive: true);
       await partial.create(recursive: true);
       final uri = Uri.parse(source);
-      final (entry, bytes) = source == trailer.url && trailer.isHls
+      var (entry, bytes) = source == trailer.url && trailer.isHls
           ? await _saveHls(uri, partial, hd: hd, budget: budget, cancelled: cancelled)
           : await _saveFile(uri, partial, budget: budget, cancelled: cancelled);
+      String? audio;
+      if (entry.endsWith('.m3u8')) {
+        // One plain video file (+ sound file) instead of many pieces.
+        final joined = await joinHlsPieces(partial);
+        if (joined != null) {
+          (entry, audio, bytes) = joined;
+          await _removePieces(partial, keep: {entry, ?audio});
+        }
+      }
       final done = Directory(_join(root.path, folder));
       if (await done.exists()) await done.delete(recursive: true);
       await partial.rename(done.path);
@@ -165,6 +239,7 @@ class OfflineStore extends ChangeNotifier {
         system: game.systemLabel,
         folder: folder,
         entry: entry,
+        audio: audio,
         trailerUrl: trailer.url,
         bytes: bytes,
         savedAt: DateTime.now(),
@@ -254,6 +329,94 @@ class OfflineStore extends ChangeNotifier {
     return ('master.m3u8', used);
   }
 
+  /// Saved HLS trailers are many small pieces plus playlists. Windows'
+  /// video player can't always follow those playlists from a local folder,
+  /// so the pieces are joined into one ordinary video file (and one sound
+  /// file): an fMP4 init + its fragments, or MPEG-TS pieces, concatenated
+  /// in playlist order, play as a normal file.
+  ///
+  /// Turns [gameKey]'s saved trailer into joined files if it isn't yet
+  /// (older saves). Returns false if that failed (it is then left as is).
+  Future<bool> makePlayable(String gameKey) async {
+    final t = _index[gameKey];
+    if (t == null) return false;
+    if (!t.entry.endsWith('.m3u8')) return true;
+    final dir = Directory(_join(root.path, t.folder));
+    try {
+      final joined = await joinHlsPieces(dir);
+      if (joined == null) return false;
+      final (video, audio, bytes) = joined;
+      // Only now (both files complete) does the index point at them.
+      _index[gameKey] = t.withFiles(video, audio, bytes);
+      await _saveIndex();
+      await _removePieces(dir, keep: {video, ?audio});
+      return true;
+    } catch (e) {
+      log('Could not join ${t.title}', error: e);
+      return false;
+    }
+  }
+
+  /// Joins `video.m3u8` (and `audio.m3u8`) pieces in [dir] into
+  /// `video.<ext>` / `audio.<ext>`. Returns (video, audio, total bytes),
+  /// or null if there is no video playlist.
+  static Future<(String, String?, int)?> joinHlsPieces(Directory dir) async {
+    Future<(String, int)?> join(String playlist, String base) async {
+      final f = File(_join(dir.path, playlist));
+      if (!await f.exists()) return null;
+      final pieces = localPieces(await f.readAsString());
+      if (pieces.isEmpty) return null;
+      final mp4 = pieces.any((p) => p.endsWith('.mp4') || p.endsWith('.m4s'));
+      final name = '$base.${mp4 ? 'mp4' : 'ts'}';
+      final tmp = File(_join(dir.path, '$name.part'));
+      final out = tmp.openWrite();
+      try {
+        for (final p in pieces) {
+          await out.addStream(File(_join(dir.path, p)).openRead());
+        }
+      } finally {
+        await out.close();
+      }
+      final size = await tmp.length();
+      await tmp.rename(_join(dir.path, name));
+      return (name, size);
+    }
+
+    final video = await join('video.m3u8', 'video');
+    if (video == null) return null;
+    final audio = await join('audio.m3u8', 'audio');
+    return (video.$1, audio?.$1, video.$2 + (audio?.$2 ?? 0));
+  }
+
+  /// The local files a media playlist uses, in order, each once (init
+  /// segment first).
+  @visibleForTesting
+  static List<String> localPieces(String playlist) {
+    final out = <String>[];
+    for (final raw in playlist.split('\n')) {
+      final line = raw.trim();
+      String? name;
+      if (line.startsWith('#EXT-X-MAP:')) {
+        name = RegExp(r'URI="([^"]*)"').firstMatch(line)?.group(1);
+      } else if (line.isNotEmpty && !line.startsWith('#')) {
+        name = line;
+      }
+      if (name != null && !out.contains(name)) out.add(name);
+    }
+    return out;
+  }
+
+  static Future<void> _removePieces(Directory dir, {required Set<String> keep}) async {
+    await for (final e in dir.list()) {
+      final name = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (e is File && !keep.contains(name)) {
+        try {
+          await e.delete();
+        } catch (_) {}
+      }
+    }
+  }
+
   static int? _left(int? budget, int used) => budget == null ? null : budget - used;
 
   Future<void> remove(String gameKey) async {
@@ -277,6 +440,8 @@ class OfflineStore extends ChangeNotifier {
   /// Deletes every saved trailer.
   Future<void> wipe() async {
     _index.clear();
+    _deleted.clear();
+    await _deleteQuietly(_deletedFile);
     await _deleteQuietly(root);
     notifyListeners();
   }

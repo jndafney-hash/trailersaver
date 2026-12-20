@@ -40,8 +40,7 @@ void main() {
     final s = OfflineSync(
       await OfflineStore.open(dir, client),
       FavoritesStore(),
-      hidden: GameListStore.hidden(),
-      noDownload: GameListStore.noDownload(),
+      FavoritesStore(prefsKey: FavoritesStore.hiddenKey),
     )..configure(const Settings(offlineMode: 'all'));
     return s;
   }
@@ -78,15 +77,14 @@ void main() {
     await settle(s);
     expect(s.store.has('steam:a'), isTrue);
 
-    await s.deleteTrailers(['steam:a']);
+    await s.deleteGames({'steam:a'});
     s.offer(entry('a'));
     await settle(s);
     expect(s.store.has('steam:a'), isFalse);
-    expect(item(s, 'a').state, OfflineItemState.skipped);
-    expect(item(s, 'a').noDownload, isTrue);
+    expect(item(s, 'a').state, OfflineItemState.deleted);
     expect(item(s, 'a').hidden, isFalse, reason: 'deleting does not hide');
 
-    await s.allowDownload(['steam:a']);
+    await s.allowAgain({'steam:a'});
     await settle(s);
     expect(s.store.has('steam:a'), isTrue);
   });
@@ -97,7 +95,10 @@ void main() {
     final s = await sync();
     s.offer(entry('a'));
     await settle(s);
-    await s.hide(['steam:a', 'steam:b']);
+    await s.setHidden([
+      item(s, 'a'),
+      const OfflineItem('steam:b', 'Game b', '', OfflineItemState.queued),
+    ], true);
     expect(s.hidden.keys, {'steam:a', 'steam:b'});
 
     s.offer(entry('b'));
@@ -105,9 +106,9 @@ void main() {
     expect(s.store.has('steam:a'), isTrue, reason: 'hiding does not delete');
     expect(s.store.has('steam:b'), isFalse);
     expect(item(s, 'a').hidden, isTrue);
-    expect(item(s, 'b').state, OfflineItemState.skipped);
+    expect(item(s, 'b').state, OfflineItemState.notSaving);
 
-    await s.unhide(['steam:b']);
+    await s.setHidden([item(s, 'b')], false);
     await settle(s);
     expect(s.store.has('steam:b'), isTrue);
   });

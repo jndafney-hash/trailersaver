@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,9 @@ import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
 import 'offline_screen.dart';
+import '../../platform/app_home.dart';
+import '../../platform/winhanced_links.dart';
+import '../../services/app_log.dart';
 
 /// First-run and settings screen.
 class SettingsScreen extends StatefulWidget {
@@ -258,6 +262,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _toast(result.isOk ? 'Windows screensaver turned off.' : result.failureOrNull!.message);
   }
 
+  Future<void> _showLog(BuildContext context) async {
+    final lines = await AppLog.tail(120);
+    final starts = AppHome.startNotes();
+    final scr = await WindowsScreensaver.currentPath();
+    final scrFile = scr == null ? null : File(scr);
+    if (!context.mounted) return;
+    await _showText(
+      context,
+      'Playback log',
+      [
+        if (starts.isNotEmpty) ...['— Starts —', ...starts, ''],
+        if (WindowsScreensaver.isSupported) ...[
+          '— Windows screensaver —',
+          scr == null
+              ? 'None chosen'
+              : '$scr (${scrFile!.existsSync() ? '${scrFile.lengthSync()} bytes' : 'FILE MISSING'})',
+          'This program: ${Platform.resolvedExecutable} (${File(Platform.resolvedExecutable).lengthSync()} bytes)',
+        ],
+        '',
+        '— Playback log (newest at the bottom) —',
+        if (lines.isEmpty) 'Nothing logged yet.' else ...lines,
+      ].join('\n'),
+    );
+  }
+
+  Future<void> _showText(BuildContext context, String title, String text) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 700,
+          height: 500,
+          child: SingleChildScrollView(
+            reverse: true, // newest at the bottom, shown first
+            child: SelectableText(
+              text,
+              style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (context.mounted) Navigator.pop(context);
+              _toast('Copied. Paste it into your message.');
+            },
+            child: const Text('Copy'),
+          ),
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _changes.dispose();
@@ -335,7 +399,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Section(
         Icons.visibility_off_outlined,
         'Hidden games',
-        widget.offlineSync.hidden.isEmpty
+        widget.offlineSync.hidden.items.isEmpty
             ? 'Games you never want to see'
             : '${widget.offlineSync.hidden.items.length} hidden',
         _hiddenPage,
@@ -400,6 +464,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : 'Start TrailerSaver when idle',
           _windowsSaver,
         ),
+      _Section(
+        Icons.build_outlined,
+        'Troubleshooting',
+        'Playback log${WinhancedLinks.isSupported && widget.winhancedFound ? ', Winhanced links' : ''}',
+        _troubleshooting,
+      ),
       _Section(Icons.system_update_outlined, 'Updates', 'Installed: ${AppVersion.label}', _updates),
     ];
   }
@@ -989,6 +1059,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   ];
 
+  // ── Troubleshooting ──────────────────────────────────────────────────
+  List<Widget> _troubleshooting(BuildContext context) => [
+    Text(
+      'What TrailerSaver did lately: which trailers it tried, whether they '
+      'played, and why any were skipped. Copy it to send it along with a problem.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    const SizedBox(height: 12),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.receipt_long),
+        label: const Text('Show playback log'),
+        onPressed: () => _showLog(context),
+      ),
+    ),
+    if (WinhancedLinks.isSupported && widget.winhancedFound) ...[
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.link),
+          label: const Text('Find Winhanced links'),
+          onPressed: () async {
+            _toast('Looking through Winhanced\'s program files…');
+            final report = await WinhancedLinks.report();
+            if (context.mounted) await _showText(context, 'Winhanced links', report);
+          },
+        ),
+      ),
+    ],
+  ];
+
   // ── Updates ──────────────────────────────────────────────────────────
   List<Widget> _updates(BuildContext context) => [
     _UpdatesSection(updates: widget.updates, onInstall: widget.onInstallUpdate),
@@ -1088,7 +1191,7 @@ class _SectionPageState extends State<_SectionPage> {
 
 /// Favorites or hidden games, each with a button to take it off the list.
 class _GameList extends StatelessWidget {
-  final GameListStore list;
+  final FavoritesStore list;
   final Widget icon;
   final String empty;
   final String removeLabel;
@@ -1768,7 +1871,7 @@ class _IdleStatusState extends State<_IdleStatus> {
 
   Future<void> _refresh() async {
     final s = await IdleWatcher.status();
-    final note = s == null ? await IdleWatcher.lastNote() : null;
+    final note = await IdleWatcher.lastNote();
     if (mounted) {
       setState(() {
         _s = s;
@@ -1799,7 +1902,9 @@ class _IdleStatusState extends State<_IdleStatus> {
               children: [
                 Text(_restarting ? 'Starting the idle timer…' : 'The idle timer isn\'t running.'),
                 Text(
-                  _note == null ? 'It has never started on this PC.' : 'Last thing it did: $_note',
+                  _note == null
+                      ? 'It has never started on this PC.'
+                      : 'Latest from the idle timer:\n$_note',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -1842,6 +1947,7 @@ class _IdleStatusState extends State<_IdleStatus> {
         'controller ${_clock(s['controllerIdleSeconds'])}).\n'
         'In front: $name — ${launcher ? 'OK, trailers may start over it' : 'treated as a game, so trailers wait'}.'
         '${started == null ? '' : '\nLast started trailers: ${TimeOfDay.fromDateTime(started).format(context)}.'}'
+        '${_note == null ? '' : '\nLatest from the idle timer:\n$_note'}'
         '${tooSoon == null ? '' : '\n⚠ $tooSoon'}',
         style: theme.textTheme.bodySmall,
       ),

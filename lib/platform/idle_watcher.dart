@@ -54,6 +54,11 @@ abstract final class IdleWatcher {
 
   /// Notes what the timer did (started, stopped and why, errors), so the
   /// settings screen can say why it isn't running. Kept short.
+  static Future<void> note(String line) async {
+    if (!isSupported) return;
+    await _note(line);
+  }
+
   static Future<void> _note(String line) async {
     log('Idle timer: $line');
     try {
@@ -66,15 +71,17 @@ abstract final class IdleWatcher {
     } catch (_) {}
   }
 
-  /// The timer's last note, for settings ("why isn't it running?").
+  /// The timer's last few notes, for settings ("why isn't it running?").
   static Future<String?> lastNote() async {
     if (!isSupported) return null;
     try {
       final dir = await getApplicationSupportDirectory();
       final f = File('${dir.path}\\$logFile');
       if (!f.existsSync()) return null;
-      final lines = (await f.readAsLines()).where((l) => l.trim().isNotEmpty);
-      return lines.isEmpty ? null : lines.last;
+      final lines = (await f.readAsLines()).where((l) => l.trim().isNotEmpty).toList();
+      if (lines.isEmpty) return null;
+      // The last few, newest last: e.g. window opened → closed: why → ended.
+      return lines.sublist(lines.length > 3 ? lines.length - 3 : 0).join('\n');
     } catch (_) {
       return null;
     }
@@ -180,8 +187,12 @@ abstract final class IdleWatcher {
         });
         if (!start) continue;
         await _note('Idle for ${idle.inMinutes} min: starting trailers');
+        final began = DateTime.now();
         final p = await Process.start(Platform.resolvedExecutable, ['/s']);
-        await p.exitCode;
+        final code = await p.exitCode;
+        await _note(
+          'Trailers ended after ${DateTime.now().difference(began).inSeconds} s (exit code $code)',
+        );
         padActivity = DateTime.now(); // ended by input
         pads.changed();
       } catch (e) {

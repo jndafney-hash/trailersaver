@@ -165,6 +165,15 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - **Ignored:** D-pad up/down, right stick, small stick movement, triggers (drift, picking up the pad).
 - **Exit:** any other key/button, or mouse movement beyond a small
   threshold (ignore the first 1.5 s and sub-pixel jitter).
+  A stop is held 300 ms and dropped if any other command comes within
+  ~400 ms (one press can arrive twice, as different buttons, in Xbox
+  mode/Winhanced). Logged in the playback log.
+- Start: wait up to 2.5 s (or 40 games) before the first pick, so the
+  shuffle doesn't always open with the first games the library lists.
+- Screensaver mode never shows settings: `_ScreensaverWaiting` (black, any
+  input quits, gives up after 45 s). The online check before starting times
+  out after 3 s. `AppWindow._keepFilling` refits fullscreen if the Flutter
+  view ends up smaller than the window (seen after the display wakes).
 - **Discovery Mode** (default on): all owned games; `Game.installState ==
   notInstalled` shows a corner "Not installed" tag and launches the store's
   install action (`steam://install/<id>`). Off: Catalog drops notInstalled
@@ -182,14 +191,28 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   (`Trailer.hdFile`/`sdFile`) when Steam has them, else the HLS stream saved
   as local playlists + segments (`services/hls.dart`); DASH-only can't be
   saved. Interrupted downloads (`*.part`) are cleaned at start.
+- Saved HLS is then **joined** into `video.mp4|ts` (+ `audio.*`,
+  `SavedTrailer.audio`): Windows libmpv silently failed to play local
+  playlists. Older saves are joined on first play (`makePlayable`); the
+  player passes the sound file via mpv `audio-files`.
 - `ui/settings/offline_screen.dart` ("All trailers"): progress plus
   every known game grouped by platform (`Game.systemLabel`), state from
-  `OfflineSync.items` (downloaded / downloading / waiting / failed /
-  not downloading + reason). Search; per-game Retry on failed; checkboxes
-  + action bar (Ⓨ / Menu / Delete key opens the same actions as a list).
-  Separate actions: **Delete trailer** (file removed, game added to the
-  "don't download" list, still streams) and **Hide** (`GameListStore.hidden`,
-  Catalog `excludedKeys`: never plays; the saved file stays).
+  `OfflineSync.items` (downloaded / downloading / waiting / failed / deleted /
+  not saving). Search; per-game Retry on failed + "Retry failed"
+  (`OfflineSync.retry`); check boxes + action bar (Ⓨ / Menu / Delete key /
+  right-click opens the same actions as a list, for controllers).
+  "Delete trailer" (`OfflineStore.deleteGames`, remembered in
+  `offline_deleted.json`, not downloaded again; still streams) and "Hide"
+  (hidden list = `FavoritesStore(prefsKey: hiddenKey)`; Catalog
+  `excludedKeys`, player and downloads skip it; the saved file stays).
+  Kept separate on purpose. Hidden games are also listed from the hidden
+  list, since the catalog no longer yields them.
+- Settings: the main page is Start + one tile per category; each opens a
+  `_SectionPage` (content built by the main state, which bumps `_changes`
+  on every setState so open pages redraw; Esc/Ⓑ goes back; the first item
+  gets focus). Ⓨ in menus = `MenuCommand.actions` (Menu key).
+- Idle timer writes `idle_watcher.log` (app support); settings shows its last
+  line when the timer isn't running. The player notes why trailers closed.
 - `services/offline_sync.dart`: one download at a time, favorites first,
   fed by the player's catalog and "Download now". Storage limit = stop
   saving, never evict. Favorites mode prunes unstarred games.
@@ -204,10 +227,6 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 
 ## Controller menus and monitors
 
-- Settings: the main page is Start + one tile per category; each opens a
-  `_SectionPage` (content built by the main state, which bumps `_changes`
-  on every setState so open pages redraw; Esc/Ⓑ goes back; the first item
-  gets focus). Ⓨ in menus = `MenuCommand.actions` (Menu key).
 - Settings: `ui/controller_navigation.dart` turns controller input
   (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
   hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's
@@ -255,5 +274,10 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - "Use as my screensaver" (`platform/windows_screensaver.dart`) writes
   `HKCU\Control Panel\Desktop\SCRNSAVE.EXE` (8.3 path) and calls
   `SystemParametersInfo` for timeout/active so it applies without sign-out.
-- A clip that fails to load/play is skipped immediately (and its URL
-  marked bad for the session); never stall on a black screen.
+- A clip that fails to load/play is skipped (and its URL marked bad for the
+  session); never stall on a black screen. media_kit's error stream also
+  carries harmless mpv messages (e.g. `vd` hwdec fallback), so an error only
+  skips if no picture follows within 4 s.
+- `services/app_log.dart`: `trailersaver.log` in app support (what played,
+  errors, skips, launches); Settings → Troubleshooting → "Show playback log"
+  with Copy. Use it to diagnose problems on the user's machine.

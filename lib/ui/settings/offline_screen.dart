@@ -48,8 +48,11 @@ class _OfflineScreenState extends State<OfflineScreen> {
     _Filter.queued => i.state == OfflineItemState.queued || i.state == OfflineItemState.downloading,
     _Filter.failed => i.state == OfflineItemState.failed,
     _Filter.hidden => i.hidden,
-    _Filter.skipped => i.state == OfflineItemState.skipped,
+    _Filter.skipped => _notDownloading(i),
   };
+
+  static bool _notDownloading(OfflineItem i) =>
+      i.state == OfflineItemState.deleted || i.state == OfflineItemState.notSaving;
 
   @override
   void dispose() {
@@ -94,7 +97,7 @@ class _OfflineScreenState extends State<OfflineScreen> {
       ),
     );
     if (ok != true) return;
-    await _sync.deleteTrailers(saved.map((i) => i.key));
+    await _sync.deleteGames({for (final i in saved) i.key});
     setState(_selected.clear);
     _toast(
       'Deleted ${saved.length == 1 ? 'the trailer of ${saved.single.title}' : '${saved.length} trailers'}.',
@@ -103,7 +106,7 @@ class _OfflineScreenState extends State<OfflineScreen> {
 
   Future<void> _hide(List<OfflineItem> items, bool hide) async {
     final keys = items.map((i) => i.key).toList();
-    hide ? await _sync.hide(keys) : await _sync.unhide(keys);
+    await _sync.setHidden(items, hide);
     setState(_selected.clear);
     _toast(
       hide
@@ -119,8 +122,8 @@ class _OfflineScreenState extends State<OfflineScreen> {
   }
 
   Future<void> _allow(List<OfflineItem> items) async {
-    final keys = items.where((i) => i.noDownload).map((i) => i.key).toList();
-    await _sync.allowDownload(keys);
+    final keys = {for (final i in items.where((i) => i.state == OfflineItemState.deleted)) i.key};
+    await _sync.allowAgain(keys);
     setState(_selected.clear);
     _toast('${_games(keys.length)} can download again.');
   }
@@ -130,7 +133,7 @@ class _OfflineScreenState extends State<OfflineScreen> {
     if (items.isEmpty) return const [];
     final saved = items.where((i) => i.state == OfflineItemState.saved).length;
     final failed = items.where((i) => i.state == OfflineItemState.failed).length;
-    final blocked = items.where((i) => i.noDownload).length;
+    final blocked = items.where((i) => i.state == OfflineItemState.deleted).length;
     final allHidden = items.every((i) => i.hidden);
     return [
       if (saved > 0)
@@ -295,6 +298,7 @@ class _OfflineScreenState extends State<OfflineScreen> {
           rows.add(
             () => _GameRow(
               item: i,
+              offlineOff: _sync.mode == OfflineMode.off,
               selected: _selected.contains(i.key),
               onToggle: () => _toggle(i.key),
               onRetry: () => _retry([i]),
@@ -530,7 +534,7 @@ class _GroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final wanted = games.where((i) => i.wanted).toList();
+    final wanted = games.where((i) => !_OfflineScreenState._notDownloading(i)).toList();
     final saved = games.where((i) => i.state == OfflineItemState.saved).length;
     final failed = games.where((i) => i.state == OfflineItemState.failed).length;
     final hidden = games.where((i) => i.hidden).length;
@@ -566,6 +570,9 @@ class _GroupHeader extends StatelessWidget {
 
 class _GameRow extends StatelessWidget {
   final OfflineItem item;
+
+  /// Offline mode is off (explains why nothing downloads).
+  final bool offlineOff;
   final bool selected;
   final VoidCallback onToggle;
   final VoidCallback onRetry;
@@ -573,6 +580,7 @@ class _GameRow extends StatelessWidget {
 
   const _GameRow({
     required this.item,
+    required this.offlineOff,
     required this.selected,
     required this.onToggle,
     required this.onRetry,
@@ -596,15 +604,20 @@ class _GameRow extends StatelessWidget {
         Icon(Icons.error_outline, color: theme.colorScheme.error),
         item.reason ?? 'Couldn\'t be saved',
       ),
-      OfflineItemState.skipped => (
+      OfflineItemState.deleted => (
         Icon(Icons.remove_circle_outline, color: theme.disabledColor),
-        item.reason ?? 'Not downloading',
+        'Not downloading: you deleted its trailer',
+      ),
+      OfflineItemState.notSaving => (
+        Icon(Icons.remove_circle_outline, color: theme.disabledColor),
+        item.hidden
+            ? 'Not downloading'
+            : offlineOff
+            ? 'Offline mode is off'
+            : 'Not a favorite (offline mode saves favorites only)',
       ),
     };
-    final tags = [
-      if (item.hidden && item.state == OfflineItemState.skipped) 'never plays',
-      if (item.hidden && item.state != OfflineItemState.skipped) 'Hidden: never plays',
-    ];
+    final tags = [if (item.hidden) 'Hidden: never plays'];
     return GestureDetector(
       onSecondaryTap: onActions,
       child: CallbackShortcuts(

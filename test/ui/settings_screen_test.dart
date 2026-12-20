@@ -50,7 +50,11 @@ void main() {
           storeCounts: () async => {Store.steam: 1838, Store.playstation: 342},
           favorites: favorites,
           onAppearanceChanged: (s) async => changed = s,
-          offlineSync: OfflineSync(store, favorites),
+          offlineSync: OfflineSync(
+            store,
+            favorites,
+            FavoritesStore(prefsKey: FavoritesStore.hiddenKey),
+          ),
           onOfflineChanged: (s) async => offline = s,
           onDownloadNow: (_) async {},
           updates: updates,

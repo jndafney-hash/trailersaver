@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -35,8 +36,7 @@ void main() {
         MockClient((_) async => http.Response('missing', 404)),
       ),
       FavoritesStore(),
-      hidden: GameListStore.hidden(),
-      noDownload: GameListStore.noDownload(),
+      FavoritesStore(prefsKey: FavoritesStore.hiddenKey),
     )..configure(const Settings(offlineMode: 'all'));
     await tester.runAsync(() async {
       sync.offer(entry('1', 'Halo Infinite'));
@@ -80,6 +80,78 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Unhide (play again)'));
     await tester.pumpAndSettle();
     expect(sync.hidden.keys, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a saved trailer: hiding keeps the file, deleting removes it', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final support = Directory.systemTemp.createTempSync('offline_screen_test');
+    final root = Directory('${support.path}${Platform.pathSeparator}offline_trailers')
+      ..createSync();
+    final folder = Directory('${root.path}${Platform.pathSeparator}steam_1')..createSync();
+    File('${folder.path}${Platform.pathSeparator}t.mp4').writeAsStringSync('x');
+    File('${root.path}${Platform.pathSeparator}index.json').writeAsStringSync(
+      jsonEncode([
+        {
+          'key': 'steam:1',
+          'title': 'Portal',
+          'system': 'Steam',
+          'folder': 'steam_1',
+          'entry': 't.mp4',
+          'url': 'https://x/t.mp4',
+          'bytes': 1,
+          'savedAt': '2026-12-01T00:00:00.000',
+        },
+      ]),
+    );
+    late OfflineSync sync;
+    await tester.runAsync(() async {
+      final store = await OfflineStore.open(
+        support,
+        MockClient((_) async => http.Response('', 404)),
+      );
+      final hidden = FavoritesStore(prefsKey: FavoritesStore.hiddenKey);
+      await hidden.load();
+      sync = OfflineSync(store, FavoritesStore(), hidden);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OfflineScreen(sync: sync, onDownloadNow: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Portal'), findsNothing, reason: 'platforms start closed');
+    await tester.tap(find.text('Steam'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Portal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete trailer'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Hide (never play)'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    expect(sync.hidden.contains('steam:1'), isTrue);
+    expect(sync.store.has('steam:1'), isTrue, reason: 'hiding does not delete');
+
+    await tester.tap(find.text('Portal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete trailer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    for (var i = 0; i < 20 && sync.store.has('steam:1'); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(sync.store.has('steam:1'), isFalse);
+    expect(sync.store.isDeleted('steam:1'), isTrue);
     expect(tester.takeException(), isNull);
   });
 }
