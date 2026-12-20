@@ -150,6 +150,20 @@ class AppWindow {
     }
   }
 
+  /// Takes the front if another window has it (Windows hands controller
+  /// input only to the window in front). At most once every 2 s.
+  static Future<void> focusIfBehind() async {
+    if (!Platform.isWindows) return;
+    final now = DateTime.now();
+    if (now.difference(_lastFocusCheck) < const Duration(seconds: 2)) return;
+    _lastFocusCheck = now;
+    try {
+      if (!await windowManager.isFocused()) await focus();
+    } catch (_) {}
+  }
+
+  static DateTime _lastFocusCheck = DateTime(2000);
+
   static Future<void> focus() async {
     if (!_isDesktop) return;
     await windowManager.focus();

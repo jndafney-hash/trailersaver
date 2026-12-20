@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../controller_navigation.dart';
 import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
@@ -405,7 +406,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
                   'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
                   'any other key or button stops. In this menu a controller works too: D-pad to '
-                  'move, Ⓐ to choose, Ⓑ to go back, ☰ Start to play.',
+                  'move, Ⓐ to choose, Ⓑ to go back, LB / RB to jump between sections, '
+                  '☰ Start to play.',
                   style: theme.textTheme.bodyMedium,
                 ),
                 if (widget.error != null) ...[
@@ -1066,6 +1068,22 @@ class _Section extends StatefulWidget {
 class _SectionState extends State<_Section> {
   bool get _isOpen => _Section._open.contains(widget.title);
 
+  /// The header, for LB/RB (controller_navigation.dart).
+  final _header = FocusNode(debugLabel: 'section header');
+
+  @override
+  void initState() {
+    super.initState();
+    MenuSections.headers.add(_header);
+  }
+
+  @override
+  void dispose() {
+    MenuSections.headers.remove(_header);
+    _header.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1078,6 +1096,7 @@ class _SectionState extends State<_Section> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ListTile(
+              focusNode: _header,
               title: Text(widget.title, style: theme.textTheme.titleLarge),
               trailing: Icon(_isOpen ? Icons.expand_less : Icons.expand_more),
               onTap: () => setState(

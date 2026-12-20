@@ -283,6 +283,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's
   normal focus traversal and widget shortcuts do the work. `ui/focus_ring.dart`
   outlines the focused widget in keyboard/controller mode.
+- Up/down (controller, and real arrow keys reaching the settings page) move
+  in reading order (`nextFocus`/`previousFocus`), not by position: Flutter's
+  directional search could stop part-way down the page. At the last item,
+  down scrolls the rest of the page into view, then wraps. LB/RB jump between
+  section headers (`MenuSections.headers`, registered by `_Section`). Any pad
+  input sets highlight `alwaysTraditional` (outline shows); a tap resets it.
+  Each pad command calls `AppWindow.focusIfBehind()` (≤ every 2 s): Windows
+  only gives controller input to the window in front.
 - Monitors (`platform/monitors.dart`, screen_retriever): the main process
   goes fullscreen on the first chosen monitor and starts one extra copy per
   other monitor (`--play --child --monitor=<id> --parent=<pid>`,
