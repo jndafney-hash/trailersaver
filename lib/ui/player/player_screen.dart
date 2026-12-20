@@ -436,6 +436,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _leaving = true;
     await _player.pause();
     AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
+    AppWindow.noteWindowsBeforeLaunch();
     var result = await widget.launcher.launch(entry.game.launch);
     AppLog.note('  Launch ${result is Ok ? 'sent' : 'failed: ${result.failureOrNull}'}');
     final fallback = entry.game.fallbackLaunch;
