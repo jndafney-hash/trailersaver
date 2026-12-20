@@ -24,8 +24,12 @@ libraries fullscreen and launches the game whose trailer is on screen
 - `media` is empty: Winhanced has no trailer URLs.
 - Launch: Steam `steam://rungameid`, Epic launcher URIs, Xbox
   `shell:AppsFolder\...` (via explorer.exe), emulators = exe +
-  `launch_args`. PlayStation and uninstalled non-Steam games → open
-  `winhanced://` (format for opening a specific game is undocumented).
+  `launch_args`. PlayStation → open `winhanced://`. Winhanced has no
+  per-game link (its program files only contain `winhanced://app-update`
+  and `winhanced://discord-join`), so uninstalled Epic/GOG/Xbox open the
+  store's install page (`storeInstallPage`: Epic `apps/<app>?action=install`,
+  GOG Galaxy `openGameView/<id>`, MS Store `pdp/?PFN=` / `?ProductId=` /
+  search), Winhanced as fallback; other uninstalled stores → `winhanced://`.
 
 ## Commands
 

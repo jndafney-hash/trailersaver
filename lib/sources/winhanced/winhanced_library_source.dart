@@ -58,8 +58,12 @@ class WinhancedLibrarySource implements LibrarySource {
       return Ok(games);
     } catch (e) {
       log('Could not read Winhanced library', error: e);
-      return Err(Failure(FailureKind.badResponse,
-          'Couldn\'t read the Winhanced library (a Winhanced update may have changed it): $e'));
+      return Err(
+        Failure(
+          FailureKind.badResponse,
+          'Couldn\'t read the Winhanced library (a Winhanced update may have changed it): $e',
+        ),
+      );
     }
   }
 
@@ -74,19 +78,19 @@ class WinhancedLibrarySource implements LibrarySource {
   }
 
   static Store? storeFor(String source) => switch (source.toLowerCase()) {
-        'steam' => Store.steam,
-        'epic' => Store.epic,
-        'gog' => Store.gog,
-        'amazon' => Store.amazon,
-        'xbox' => Store.xbox,
-        'ea' => Store.ea,
-        'ubisoft' => Store.ubisoft,
-        'battlenet' || 'battle.net' => Store.battlenet,
-        'playstation' => Store.playstation,
-        'emulators' => Store.emulated,
-        'other' => Store.other,
-        _ => null,
-      };
+    'steam' => Store.steam,
+    'epic' => Store.epic,
+    'gog' => Store.gog,
+    'amazon' => Store.amazon,
+    'xbox' => Store.xbox,
+    'ea' => Store.ea,
+    'ubisoft' => Store.ubisoft,
+    'battlenet' || 'battle.net' => Store.battlenet,
+    'playstation' => Store.playstation,
+    'emulators' => Store.emulated,
+    'other' => Store.other,
+    _ => null,
+  };
 
   static bool _flag(Object? v) => v == 1 || v == true || v == '1';
   static String _text(Object? v) => v is String ? v.trim() : '';
@@ -122,9 +126,17 @@ class WinhancedLibrarySource implements LibrarySource {
       launch = installed ? LaunchUris.steam(id) : LaunchUris.steamInstall(id);
       action = installed ? LaunchAction.play : LaunchAction.install;
     } else if (!installed) {
-      // Uninstalled Epic/GOG/Amazon/...: Winhanced installs these itself.
-      launch = LaunchUris.winhanced();
-      action = LaunchAction.openInWinhanced;
+      // Winhanced has no link to one game's page, so open the store's own
+      // install page where we know it; otherwise Winhanced.
+      final page = storeInstallPage(store, id, title, _text(row['launch_command']));
+      if (page != null) {
+        launch = page;
+        action = LaunchAction.install;
+        fallback = LaunchUris.winhanced();
+      } else {
+        launch = LaunchUris.winhanced();
+        action = LaunchAction.openInWinhanced;
+      }
     } else {
       final target = launchTargetFor(
         command: _text(row['launch_command']),
@@ -154,6 +166,40 @@ class WinhancedLibrarySource implements LibrarySource {
     );
   }
 
+  /// The store's install page for an uninstalled game (Epic, GOG, Xbox),
+  /// from Winhanced's id or launch link; null for other stores.
+  static LaunchTarget? storeInstallPage(Store store, String id, String title, String command) {
+    switch (store) {
+      case Store.epic:
+        const prefix = 'com.epicgames.launcher://apps/';
+        if (command.startsWith(prefix)) {
+          final app = command.substring(prefix.length).split('?').first;
+          if (app.isNotEmpty) return LaunchUris.epicInstall(app);
+        }
+        if (RegExp(r'^[\w\-.:%]+$').hasMatch(id)) {
+          return LaunchUris.epicInstall(id.contains(':') ? id.replaceAll(':', '%3A') : id);
+        }
+        return null;
+      case Store.gog:
+        final digits = RegExp(r'\d{6,}').firstMatch(id)?[0];
+        return digits == null ? null : LaunchUris.gog(digits);
+      case Store.xbox:
+        final c = command.toLowerCase().startsWith('shell:appsfolder\\')
+            ? command.substring('shell:appsfolder\\'.length).split('!').first
+            : '';
+        if (c.contains('_')) return LaunchUris.microsoftStorePfn(c);
+        if (id.contains('_') && !id.contains(' ')) {
+          return LaunchUris.microsoftStorePfn(id.split('!').first);
+        }
+        if (RegExp(r'^[0-9A-Za-z]{12}$').hasMatch(id)) {
+          return LaunchUris.microsoftStoreProduct(id.toUpperCase());
+        }
+        return LaunchUris.microsoftStoreSearch(title);
+      default:
+        return null;
+    }
+  }
+
   /// Turns Winhanced's launch fields into something we can start.
   static LaunchTarget? launchTargetFor({
     required String command,
@@ -179,8 +225,9 @@ class WinhancedLibrarySource implements LibrarySource {
     return CommandLaunch(
       exe,
       args.isEmpty ? const [] : splitWindowsArgs(args),
-      workingDirectory:
-          workingDir.isNotEmpty ? workingDir : (slash > 0 ? exe.substring(0, slash) : null),
+      workingDirectory: workingDir.isNotEmpty
+          ? workingDir
+          : (slash > 0 ? exe.substring(0, slash) : null),
     );
   }
 }
