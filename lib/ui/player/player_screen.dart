@@ -555,7 +555,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (_isSaved(entry) && (widget.offline.pathFor(key)?.endsWith('.m3u8') ?? false)) {
       // Older saves are many pieces: join them into one file first.
       final ok = await widget.offline.makePlayable(key);
-      AppLog.note('  Joined saved pieces for ${entry.game.title}: ${ok ? 'done' : 'failed'}');
+      AppLog.note(
+        '  Joined saved pieces for ${entry.game.title}: '
+        '${ok ? 'done' : 'failed, streaming it instead (saved again later)'}',
+      );
       if (gen != _generation || !mounted) return;
     }
     final saved = _isSaved(entry);

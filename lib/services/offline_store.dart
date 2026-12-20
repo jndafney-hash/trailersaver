@@ -89,6 +89,10 @@ class OfflineStore extends ChangeNotifier {
 
   OfflineStore(this.root, this._client);
 
+  /// False for extra monitor copies: they read the main copy's saves but
+  /// never change them on disk.
+  bool _mayChange = true;
+
   /// [cleanup]: remove leftovers of interrupted downloads. Off for extra
   /// monitor copies, which must not touch the main copy's downloads.
   static Future<OfflineStore> open(
@@ -100,6 +104,7 @@ class OfflineStore extends ChangeNotifier {
       Directory('${supportDir.path}${Platform.pathSeparator}offline_trailers'),
       client,
     );
+    store._mayChange = cleanup;
     await store._load(cleanup: cleanup);
     return store;
   }
@@ -336,25 +341,68 @@ class OfflineStore extends ChangeNotifier {
   /// in playlist order, play as a normal file.
   ///
   /// Turns [gameKey]'s saved trailer into joined files if it isn't yet
-  /// (older saves). Returns false if that failed (it is then left as is).
-  Future<bool> makePlayable(String gameKey) async {
+  /// (older saves). If that can't be done the broken save is dropped (the
+  /// trailer then streams and is downloaded again later) and false is
+  /// returned. One join per game at a time.
+  Future<bool> makePlayable(String gameKey) =>
+      _joining[gameKey] ??= _makePlayable(gameKey).whenComplete(() {
+        // A block, not `=>`: remove() returns this very future, and
+        // whenComplete would wait for it forever.
+        _joining.remove(gameKey);
+      });
+  final Map<String, Future<bool>> _joining = {};
+
+  Future<bool> _makePlayable(String gameKey) async {
     final t = _index[gameKey];
     if (t == null) return false;
     if (!t.entry.endsWith('.m3u8')) return true;
     final dir = Directory(_join(root.path, t.folder));
+    String why;
     try {
-      final joined = await joinHlsPieces(dir);
-      if (joined == null) return false;
-      final (video, audio, bytes) = joined;
-      // Only now (both files complete) does the index point at them.
-      _index[gameKey] = t.withFiles(video, audio, bytes);
-      await _saveIndex();
-      await _removePieces(dir, keep: {video, ?audio});
-      return true;
+      // Joined earlier (e.g. by another copy of the app) but the index
+      // still names the playlist: use the joined files.
+      final joined = await joinHlsPieces(dir) ?? await _joinedAlready(dir);
+      if (joined != null) {
+        final (video, audio, bytes) = joined;
+        // Only now (both files complete) does the index point at them.
+        _index[gameKey] = t.withFiles(video, audio, bytes);
+        if (_mayChange) {
+          await _saveIndex();
+          await _removePieces(dir, keep: {video, ?audio});
+        }
+        return true;
+      }
+      why = await dir.exists() ? 'its piece list is missing' : 'its folder is missing';
     } catch (e) {
-      log('Could not join ${t.title}', error: e);
-      return false;
+      why = '$e';
     }
+    log('Saved trailer of ${t.title} can\'t be used ($why): streaming it instead');
+    if (_mayChange) {
+      await remove(gameKey);
+    } else {
+      _index.remove(gameKey);
+    }
+    return false;
+  }
+
+  /// `video.mp4|ts` (+ `audio.*`) already in [dir], as [joinHlsPieces]
+  /// leaves them.
+  static Future<(String, String?, int)?> _joinedAlready(Directory dir) async {
+    Future<(String, int)?> find(String base) async {
+      for (final ext in ['mp4', 'ts']) {
+        final f = File(_join(dir.path, '$base.$ext'));
+        if (await f.exists()) {
+          final size = await f.length();
+          if (size > 0) return ('$base.$ext', size);
+        }
+      }
+      return null;
+    }
+
+    final video = await find('video');
+    if (video == null) return null;
+    final audio = await find('audio');
+    return (video.$1, audio?.$1, video.$2 + (audio?.$2 ?? 0));
   }
 
   /// Joins `video.m3u8` (and `audio.m3u8`) pieces in [dir] into
