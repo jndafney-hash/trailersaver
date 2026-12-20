@@ -279,9 +279,23 @@ class AppWindow {
   /// (a game, Steam's install dialog, a store page), hides ours and puts that
   /// one in front. Otherwise Windows hands the screen to whatever was behind
   /// TrailerSaver (in Xbox mode: Winhanced's home screen), covering it.
-  static Future<void> handOverAfterLaunch({Duration wait = const Duration(seconds: 8)}) async {
-    if (!Platform.isWindows) return;
+  static Future<void> handOverAfterLaunch({
+    Duration wait = const Duration(seconds: 8),
+    Future<void> Function()? beforeHide,
+  }) async {
+    if (_handedOver) return;
+    _handedOver = true;
+    var stopped = false;
+    Future<void> stop() async {
+      if (stopped) return;
+      stopped = true;
+      try {
+        await beforeHide?.call();
+      } catch (_) {}
+    }
+
     try {
+      if (!Platform.isWindows) return;
       final until = DateTime.now().add(wait);
       (int, String)? target;
       while (target == null && DateTime.now().isBefore(until)) {
@@ -293,8 +307,8 @@ class AppWindow {
         return;
       }
       AppLog.note('  New window: "${target.$2}"; putting it in front');
+      await stop();
       await windowManager.setAlwaysOnTop(false);
-      await windowManager.setFullScreen(false);
       await windowManager.hide();
       _bringToFront(target.$1);
       // Give Windows a moment before our window is destroyed.
@@ -302,8 +316,12 @@ class AppWindow {
       _bringToFront(target.$1);
     } catch (e) {
       AppLog.note('  Couldn\'t hand over the screen: $e');
+    } finally {
+      await stop();
     }
   }
+
+  static bool _handedOver = false;
 
   static void _bringToFront(int hwnd) {
     final user32 = DynamicLibrary.open('user32.dll');

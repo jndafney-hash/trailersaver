@@ -162,12 +162,13 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the
   `gamepads` plugin via `platform/controller.dart`.
-- **Launch:** Enter, controller A, mouse click. Launching
-  fires the LaunchTarget (picture and sound fade out over 0.6 s meanwhile,
-  `_fadeOut`), then exits the app. On Windows it first waits (≤ 8 s)
-  for a new window (`AppWindow.noteWindowsBeforeLaunch` /
-  `handOverAfterLaunch`), hides ours and brings that one to the front: else
-  in Xbox mode Winhanced's home screen covers e.g. Steam's install dialog.
+- **Launch:** Enter, controller A, mouse click. Launching fires the
+  LaunchTarget while the trailer keeps playing (user wants as much trailer as
+  possible), then exits the app. On Windows it first waits (≤ 8 s) for a new
+  window (`AppWindow.noteWindowsBeforeLaunch` / `handOverAfterLaunch`, called
+  by the player with `beforeHide: pause`), then stops the trailer, hides ours
+  and brings that one to the front: else in Xbox mode Winhanced's home screen
+  covers e.g. Steam's install dialog.
 - **Browse:** right/left arrow, D-pad, left stick (clear push), bumpers → next/previous. The player
   keeps a history (50) so "previous" really goes back.
 - **Ignored:** D-pad up/down, right stick, small stick movement, triggers (drift, picking up the pad).

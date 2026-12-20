@@ -416,7 +416,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     _extra.stopAll();
     if (widget.extraCopy) exit(ExtraMonitors.launchedExitCode);
     _catalog?.dispose();
-    await Future.wait([_s.flush(), AppWindow.handOverAfterLaunch()]);
+    await Future.wait([_s.flush(), AppWindow.handOverAfterLaunch()]); // no-op if the player did it
     await AppWindow.quit();
   }
 
