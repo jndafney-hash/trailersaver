@@ -33,7 +33,10 @@ class AppWindow {
         WindowOptions(
           title: 'TrailerSaver',
           backgroundColor: const Color(0xFF000000),
-          fullScreen: screensaver && !moveFirst,
+          // Not fullscreen yet, even as a screensaver: going fullscreen
+          // later (like the Play button does) is what reliably shows the
+          // picture. Fullscreen from the start left it black.
+          fullScreen: false,
           alwaysOnTop: screensaver,
           skipTaskbar: screensaver,
           // No title bar over the trailers.
@@ -45,6 +48,7 @@ class AppWindow {
             if (monitor != null) await _moveTo(monitor);
             await windowManager.setFullScreen(true);
           }
+          if (screensaver && !moveFirst) await windowManager.maximize();
           await windowManager.show();
           if (takeFocus) await focus();
         },
@@ -56,6 +60,7 @@ class AppWindow {
   static Timer? _fitTimer;
   static int _misfits = 0;
   static int _refits = 0;
+  static int _checks = 0;
 
   /// While fullscreen on Windows: if the picture inside the window ends up
   /// smaller than the window (seen after the display sleeps and wakes, the
@@ -72,6 +77,17 @@ class AppWindow {
         final bounds = await windowManager.getBounds();
         final have = view.physicalSize / view.devicePixelRatio;
         final small = have.width < bounds.width * 0.9 || have.height < bounds.height * 0.9;
+        if (_checks++ == 1) {
+          AppLog.note(
+            'Window check: picture ${have.width.round()}x${have.height.round()}, window '
+            '${bounds.width.round()}x${bounds.height.round()} at '
+            '${bounds.left.round()},${bounds.top.round()}, '
+            'fullscreen ${await windowManager.isFullScreen()}, '
+            'visible ${await windowManager.isVisible()}, '
+            'minimized ${await windowManager.isMinimized()}, '
+            'in front ${await windowManager.isFocused()}',
+          );
+        }
         _misfits = small ? _misfits + 1 : 0;
         if (_misfits < 2 || _refits >= 5) return;
         _misfits = 0;

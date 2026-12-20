@@ -270,7 +270,7 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - Same exe, copied to `TrailerSaver.scr` (CI does this; the app also copies
   it on demand). Args: `/s` run, `/c` or none = settings, `/p <hwnd>` =
   preview → exit immediately (we don't draw previews).
-- `/s` opens fullscreen + always-on-top + no taskbar button from the start.
+- `/s` opens always-on-top + no taskbar button, maximized (not fullscreen: fullscreen at creation left the picture black although trailers played); `_start` then goes fullscreen like Play. A "Window check" log line ~4 s in records picture vs window size.
 - "Use as my screensaver" (`platform/windows_screensaver.dart`) writes
   `HKCU\Control Panel\Desktop\SCRNSAVE.EXE` (8.3 path) and calls
   `SystemParametersInfo` for timeout/active so it applies without sign-out.
