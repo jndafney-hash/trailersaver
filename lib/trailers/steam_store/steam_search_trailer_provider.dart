@@ -38,7 +38,14 @@ class SteamSearchTrailerProvider implements TrailerProvider {
   bool supports(Game game) =>
       game.store != Store.steam && game.store != Store.emulated && game.store != Store.other;
 
-  String _key(Game game) => 'match:${normalizeTitle(game.title)}';
+  String _key(Game game) => matchKey(game);
+  static String matchKey(Game game) => 'match:${normalizeTitle(game.title)}';
+
+  /// The Steam app id found earlier for a non-Steam game, if any (no lookup).
+  static String? cachedAppId(JsonCache cache, Game game) {
+    final v = cache.getStale(matchKey(game));
+    return v is String && v.isNotEmpty ? v : null;
+  }
 
   @override
   List<Trailer>? cached(Game game) {
@@ -63,10 +70,12 @@ class SteamSearchTrailerProvider implements TrailerProvider {
     final known = cache.get(key, matchMaxAge);
     if (known is String) return Ok(known.isEmpty ? null : known);
 
-    final uri = Uri.https('store.steampowered.com', '/api/storesearch/',
-        {'term': game.title, 'l': 'english', 'cc': countryCode});
-    final response =
-        await fetcher.getJson(uri, limiter: limiter, forbiddenIsRateLimit: true);
+    final uri = Uri.https('store.steampowered.com', '/api/storesearch/', {
+      'term': game.title,
+      'l': 'english',
+      'cc': countryCode,
+    });
+    final response = await fetcher.getJson(uri, limiter: limiter, forbiddenIsRateLimit: true);
     switch (response) {
       case Err(:final failure):
         final stale = cache.getStale(key);

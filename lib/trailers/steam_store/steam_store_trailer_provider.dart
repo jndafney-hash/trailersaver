@@ -5,6 +5,7 @@ import '../../core/models/trailer.dart';
 import '../../core/net/http_fetcher.dart';
 import '../../core/net/rate_limiter.dart';
 import '../../core/result.dart';
+import 'steam_reviews.dart';
 import '../../core/trailer_provider.dart';
 
 /// Trailers from the Steam store's appdetails endpoint.
@@ -69,6 +70,9 @@ class SteamStoreTrailerProvider implements TrailerProvider {
       case Ok(:final value):
         final trailers = parseAppDetails(appId, value);
         cache.put(_key(appId), [for (final t in trailers) t.toJson()]);
+        // Genres and year for the info card, from the same answer.
+        final details = SteamDetails.fromAppDetails(appId, value);
+        if (details != null) cache.put(SteamDetails.cacheKey(appId), details.toJson());
         return Ok(trailers);
       case Err(:final failure):
         // Offline: an old answer is better than none.

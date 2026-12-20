@@ -9,6 +9,8 @@ import 'core/cache/json_cache.dart';
 import 'core/net/http_fetcher.dart';
 import 'core/net/rate_limiter.dart';
 import 'core/library_source.dart';
+import 'core/models/game.dart';
+import 'core/models/store.dart';
 
 import 'package:flutter/services.dart' show KeyDownEvent, rootBundle;
 
@@ -32,6 +34,7 @@ import 'services/launcher.dart';
 import 'services/offline_store.dart';
 import 'services/offline_sync.dart';
 import 'services/player_input.dart';
+import 'services/recent_store.dart';
 import 'services/settings_store.dart';
 import 'services/updates.dart';
 import 'sources/esde/esde_library_source.dart';
@@ -39,6 +42,7 @@ import 'sources/steam/steam_library_source.dart';
 import 'sources/steam/steam_local_library.dart';
 import 'sources/winhanced/winhanced_db.dart';
 import 'sources/winhanced/winhanced_library_source.dart';
+import 'trailers/steam_store/steam_reviews.dart';
 import 'trailers/steam_store/steam_search_trailer_provider.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
 import 'ui/app_theme.dart';
@@ -322,6 +326,9 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   final _extra = ExtraMonitors();
+
+  /// Recently played games, loaded in the background (never waited for).
+  final _recent = RecentStore()..load();
   final _scrolled = ValueNotifier<int>(0);
 
   Future<void> _start(Settings settings) async {
@@ -399,6 +406,8 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   Future<void> _stop({String? error}) async {
+    // As a screensaver: vanish first, tidy up unseen.
+    if (widget.screensaverMode) await AppWindow.hideNow();
     final c = _catalog;
     c?.removeListener(_onCatalogChanged);
     setState(() {
@@ -414,6 +423,30 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     } else {
       await AppWindow.setFullScreen(false);
     }
+  }
+
+  late final _reviews = SteamReviews(
+    fetcher: _s.fetcher,
+    cache: _s.steamTrailerCache,
+    limiter: _s.steamStoreLimiter,
+  );
+
+  /// Steam rating for the info card: Steam games by id, others by the Steam
+  /// match found for their trailer (no extra searching).
+  Future<SteamRating?> _ratingFor(Game game) async {
+    final id = game.store == Store.steam
+        ? game.id
+        : SteamSearchTrailerProvider.cachedAppId(_s.steamMatchCache, game);
+    if (id == null || int.tryParse(id) == null) return null;
+    return _reviews.ratingFor(id);
+  }
+
+  Future<SteamDetails?> _detailsFor(Game game) async {
+    final id = game.store == Store.steam
+        ? game.id
+        : SteamSearchTrailerProvider.cachedAppId(_s.steamMatchCache, game);
+    if (id == null || int.tryParse(id) == null) return null;
+    return _reviews.detailsFor(id);
   }
 
   /// View + Menu during trailers: back to settings. As a screensaver there
@@ -471,6 +504,9 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               onExit: _stop,
               onLaunched: _quitAfterLaunch,
               onOpenSettings: widget.extraCopy ? null : _openSettings,
+              rating: _ratingFor,
+              details: _detailsFor,
+              recent: _recent,
               onShowGamesChanged: (mode) {
                 final s = (_settings ?? settings).copyWith(showGames: mode.name);
                 _settings = s;

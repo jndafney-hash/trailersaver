@@ -28,6 +28,7 @@ class AppWindow {
   }) async {
     if (_isDesktop) {
       await windowManager.ensureInitialized();
+      if (Platform.isWindows) _rememberPrevious();
       final moveFirst = screensaver && monitorId != null;
       await windowManager.waitUntilReadyToShow(
         WindowOptions(
@@ -48,7 +49,9 @@ class AppWindow {
             if (monitor != null) await _moveTo(monitor);
             await windowManager.setFullScreen(true);
           }
-          if (screensaver && !moveFirst) await windowManager.maximize();
+          // No maximize first: starting maximized left the picture offset
+          // (off-centre, grey edge) after going fullscreen. Same path as the
+          // Play button now: normal window, then fullscreen.
           await windowManager.show();
           if (takeFocus) await focus();
         },
@@ -70,13 +73,14 @@ class AppWindow {
     _fitTimer = null;
     _misfits = 0;
     if (!on || !Platform.isWindows) return;
-    _fitTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _fitTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
       try {
         final view = PlatformDispatcher.instance.views.firstOrNull;
         if (view == null) return;
         final bounds = await windowManager.getBounds();
         final have = view.physicalSize / view.devicePixelRatio;
-        final small = have.width < bounds.width * 0.9 || have.height < bounds.height * 0.9;
+        // Even a few pixels off shows as a grey edge and an off-centre picture.
+        final small = have.width < bounds.width - 2 || have.height < bounds.height - 2;
         if (_checks++ == 1) {
           AppLog.note(
             'Window check: picture ${have.width.round()}x${have.height.round()}, window '
@@ -110,6 +114,8 @@ class AppWindow {
         _boundsBeforeFullScreen = await windowManager.getBounds();
         if (monitor != null) await _moveTo(monitor);
         await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
+        // Any edge the picture doesn't cover stays black, not grey.
+        await windowManager.setBackgroundColor(const Color(0xFF000000));
         await windowManager.setAlwaysOnTop(true);
         await windowManager.setFullScreen(true);
         await windowManager.focus();
@@ -265,7 +271,9 @@ class AppWindow {
     return out;
   }
 
-  /// Call right before launching: remembers which windows were already open.
+  /// Call right before launching: remembers which windows were already open,
+  /// and (while TrailerSaver is in front) lets whatever starts next take the
+  /// front itself, so a game doesn't open hidden behind other windows.
   static void noteWindowsBeforeLaunch() {
     if (!Platform.isWindows) return;
     try {
@@ -273,18 +281,33 @@ class AppWindow {
     } catch (_) {
       _windowsBefore = {};
     }
+    try {
+      const asfwAny = -1;
+      DynamicLibrary.open('user32.dll').lookupFunction<Int32 Function(Uint32), int Function(int)>(
+        'AllowSetForegroundWindow',
+      )(asfwAny & 0xFFFFFFFF);
+    } catch (_) {}
   }
 
-  /// After a launch, before quitting: waits (up to [wait]) for a new window
-  /// (a game, Steam's install dialog, a store page), hides ours and puts that
-  /// one in front. Otherwise Windows hands the screen to whatever was behind
-  /// TrailerSaver (in Xbox mode: Winhanced's home screen), covering it.
+  static (int, String)? _newWindow() =>
+      _otherWindows().where((w) => !_windowsBefore.contains(w.$1)).firstOrNull;
+
+  /// After a launch, before quitting: waits for a new window (the game,
+  /// Steam's install dialog, a store page) while the trailer keeps playing,
+  /// then hides ours and puts that one in front. Otherwise Windows hands the
+  /// screen to whatever was behind TrailerSaver (in Xbox mode: Winhanced).
+  ///
+  /// If nothing shows within [visibleWait], TrailerSaver hides anyway (some
+  /// games only appear once nothing covers the screen) and keeps watching,
+  /// unseen, until [wait]: the game's window is then brought to the front.
   static Future<void> handOverAfterLaunch({
     Duration wait = const Duration(seconds: 8),
+    Duration? visibleWait,
     Future<void> Function()? beforeHide,
   }) async {
     if (_handedOver) return;
     _handedOver = true;
+    _stopWaiting = false;
     var stopped = false;
     Future<void> stop() async {
       if (stopped) return;
@@ -294,22 +317,49 @@ class AppWindow {
       } catch (_) {}
     }
 
-    try {
-      if (!Platform.isWindows) return;
-      final until = DateTime.now().add(wait);
-      (int, String)? target;
-      while (target == null && DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        target = _otherWindows().where((w) => !_windowsBefore.contains(w.$1)).firstOrNull;
-      }
-      if (target == null) {
-        AppLog.note('  No new window appeared; closing');
-        return;
-      }
-      AppLog.note('  New window: "${target.$2}"; putting it in front');
+    Future<void> hide() async {
       await stop();
       await windowManager.setAlwaysOnTop(false);
       await windowManager.hide();
+    }
+
+    try {
+      if (!Platform.isWindows) return;
+      final start = DateTime.now();
+      final shownUntil = start.add(visibleWait ?? wait);
+      final until = start.add(wait);
+      var hidden = false;
+      var lastReport = start;
+      (int, String)? target;
+      while (!_stopWaiting) {
+        target = _newWindow();
+        if (target != null) break;
+        final now = DateTime.now();
+        if (!now.isBefore(until)) break;
+        if (!hidden && !now.isBefore(shownUntil)) {
+          _logWindows('  No game window after ${now.difference(start).inSeconds} s');
+          AppLog.note('  Hiding TrailerSaver and still watching for it');
+          await hide();
+          hidden = true;
+        } else if (now.difference(lastReport) > const Duration(seconds: 15)) {
+          lastReport = now;
+          AppLog.note('  Still waiting (${now.difference(start).inSeconds} s)');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (target == null) {
+        if (_stopWaiting) {
+          AppLog.note('  Stopped waiting (button pressed); closing');
+        } else {
+          _logWindows('  No new window appeared in ${wait.inSeconds} s; closing');
+        }
+        return;
+      }
+      AppLog.note(
+        '  New window after ${DateTime.now().difference(start).inSeconds} s: '
+        '"${target.$2}"; putting it in front',
+      );
+      if (!hidden) await hide();
       _bringToFront(target.$1);
       // Give Windows a moment before our window is destroyed.
       await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -321,7 +371,24 @@ class AppWindow {
     }
   }
 
+  /// For the playback log: the windows Windows has open now, front first.
+  static void _logWindows(String why) {
+    try {
+      final all = _otherWindows();
+      AppLog.note('$why. ${all.length} other windows open; first ones:');
+      for (final (h, title) in all.take(8)) {
+        AppLog.note('    ${_windowsBefore.contains(h) ? '' : '[new] '}$title');
+      }
+    } catch (e) {
+      AppLog.note('$why (couldn\'t list windows: $e)');
+    }
+  }
+
   static bool _handedOver = false;
+  static bool _stopWaiting = false;
+
+  /// Ends [handOverAfterLaunch]'s wait now (the user pressed a button).
+  static void stopWaiting() => _stopWaiting = true;
 
   static void _bringToFront(int hwnd) {
     final user32 = DynamicLibrary.open('user32.dll');
@@ -390,9 +457,39 @@ class AppWindow {
     }
   }
 
+  /// The window that was in front before TrailerSaver opened (Windows).
+  static int _previous = 0;
+
+  static void _rememberPrevious() {
+    try {
+      final user32 = DynamicLibrary.open('user32.dll');
+      _previous = user32.lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow')();
+    } catch (_) {}
+  }
+
+  /// Dismissing the screensaver: get out of the way at once (hide, and put
+  /// back whatever was in front before), so the rest of closing down is
+  /// never seen.
+  static Future<void> hideNow() async {
+    if (!_isDesktop) return;
+    _keepFilling(false);
+    try {
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.hide();
+      if (Platform.isWindows && _previous != 0) {
+        final user32 = DynamicLibrary.open('user32.dll');
+        final isWindow = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+          'IsWindow',
+        );
+        if (isWindow(_previous) != 0) _bringToFront(_previous);
+      }
+    } catch (_) {}
+  }
+
   static Future<void> quit() async {
     if (_isDesktop) {
-      await windowManager.destroy();
+      // Closing can hang on a busy video player; never stay around for it.
+      await windowManager.destroy().timeout(const Duration(seconds: 2), onTimeout: () => exit(0));
     } else if (AndroidBridge.available) {
       await AndroidBridge.quit(); // also ends the screensaver
     } else {

@@ -158,7 +158,29 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - Fullscreen, cursor hidden, black background, shuffled trailers back to back.
 - **Muted by default.** A "Sound" toggle (plus volume) in settings turns
   audio on; the choice is remembered between runs.
-- Overlay: game title + "Press Enter to play" for a few seconds at clip start.
+- Info card (`_TitleOverlay`, bottom-left) stays while a trailer plays:
+  name, system, Steam rating (`trailers/steam_store/steam_reviews.dart`,
+  appreviews `query_summary`, cached 7 d; non-Steam games use the cached
+  Steam title match, no extra search). Button hints show for the first 6 s.
+  Also genres + release year (`SteamDetails`, saved by the trailer lookup's
+  appdetails answer as `details:<id>`, else fetched; cached 30 d).
+  HowLongToBeat has no public API: not added.
+- Shuffle: `RecentStore` (prefs `player.recent`, last 300 games, loaded in
+  the background, never awaited) is kept across runs; picks avoid the last
+  half-library's worth while others are left (`ShuffleQueue.nextWhereAnyRound`).
+  Start waits 2.5 s (or 400 games).
+- Build 54 (window listing via FindWindowExW, direct ShowWindow hide, shuffle)
+  stopped the screensaver starting on the user's PC and was reverted; the
+  launch-to-front fixes are to be redone separately.
+- Skip openings: if a trailer started part-way in fails, it is tried once
+  more from the start before being skipped.
+- Pressing Ⓐ shows `_LaunchCard` ("Starting X…" + spinner) at once; the
+  trailer keeps playing until the game's window appears. Games: 12 s shown,
+  then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
+  the game's window to the front when it appears (install pages: 20/30 s).
+  `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the
+  open windows when none appears (to diagnose). After 10 s it adds "Ⓑ closes TrailerSaver";
+  a stop press (> 1.5 s after Ⓐ) calls `AppWindow.stopWaiting()`.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the
   `gamepads` plugin via `platform/controller.dart`.
@@ -293,7 +315,16 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - Same exe, copied to `TrailerSaver.scr` (CI does this; the app also copies
   it on demand). Args: `/s` run, `/c` or none = settings, `/p <hwnd>` =
   preview → exit immediately (we don't draw previews).
-- `/s` opens always-on-top + no taskbar button, maximized (not fullscreen: fullscreen at creation left the picture black although trailers played); `_start` then goes fullscreen like Play. A "Window check" log line ~4 s in records picture vs window size.
+- `/s` opens always-on-top + no taskbar button as a normal window (not
+  fullscreen: that left the picture black; not maximized: that left it
+  off-centre with a grey edge); `_start` then goes fullscreen like Play.
+  `_keepFilling` checks every 1 s and refits if the picture is > 2 px smaller
+  than the window. Fullscreen sets the window background black. A "Window
+  check" log line ~2 s in records picture vs window size.
+- Dismissing as a screensaver: `AppWindow.hideNow()` first (hide, give the
+  window that was in front at start back the focus), then tidy up; `quit()`
+  exits if destroy takes > 2 s. Controller stops: 250 ms in ControllerInput
+  + 100 ms in the player.
 - "Use as my screensaver" (`platform/windows_screensaver.dart`) writes
   `HKCU\Control Panel\Desktop\SCRNSAVE.EXE` (8.3 path) and calls
   `SystemParametersInfo` for timeout/active so it applies without sign-out.
@@ -304,3 +335,7 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 - `services/app_log.dart`: `trailersaver.log` in app support (what played,
   errors, skips, launches); Settings → Troubleshooting → "Show playback log"
   with Copy. Use it to diagnose problems on the user's machine.
+- Skipped trailers also go to `trailer_problems.log` (`AppLog.problem`, last
+  150): game, saved file / streamed HLS|DASH|MP4|WebM, reason, last mpv
+  complaint (the messages every trailer prints are filtered out). Settings →
+  Troubleshooting → "Trailers that didn't play".

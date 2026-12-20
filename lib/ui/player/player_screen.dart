@@ -21,7 +21,9 @@ import '../../services/launcher.dart';
 import '../../services/offline_store.dart';
 import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
+import '../../services/recent_store.dart';
 import '../../services/shuffle_queue.dart';
+import '../../trailers/steam_store/steam_reviews.dart';
 
 /// Fullscreen shuffled trailers. Enter / controller A / click launches the
 /// game on screen; left/right (arrows, D-pad, bumpers) move between
@@ -65,6 +67,15 @@ class PlayerScreen extends StatefulWidget {
   /// Which games play was switched during trailers (to remember it).
   final void Function(ShowGames)? onShowGamesChanged;
 
+  /// Steam review summary for the info card (null: unknown / not on Steam).
+  final Future<SteamRating?> Function(Game)? rating;
+
+  /// Games played recently, kept between runs (picked last).
+  final RecentStore? recent;
+
+  /// Genres and release year for the info card.
+  final Future<SteamDetails?> Function(Game)? details;
+
   const PlayerScreen({
     super.key,
     required this.catalog,
@@ -81,6 +92,9 @@ class PlayerScreen extends StatefulWidget {
     required this.onLaunched,
     this.onOpenSettings,
     this.onShowGamesChanged,
+    this.rating,
+    this.details,
+    this.recent,
   });
 
   @override
@@ -146,6 +160,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Offset? _mouseAnchor;
   bool _leaving = false;
 
+  /// Shown while a launch is under way ("Starting Figment…").
+  String? _launching;
+  DateTime? _launchedAt;
+  Timer? _launchSlowTimer;
+
+  /// Steam rating of the game on screen, for the info card.
+  SteamRating? _rating;
+  SteamDetails? _details;
+
   /// Which games play (D-pad up/down switches).
   late ShowGames _showGames = ShowGames.byName(widget.settings.showGames);
 
@@ -170,6 +193,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _subs.add(
       _player.stream.log.listen((l) {
         if (_logLines++ < 6) AppLog.note('  mpv ${l.level} ${l.prefix}: ${l.text.trim()}');
+        // The last real complaint, for the "didn't play" list (the ones
+        // every trailer prints are left out).
+        final text = l.text.trim();
+        if (!_harmless.any(text.contains)) _lastMessage = '${l.prefix}: $text';
       }),
     );
     final saving = widget.lowPower();
@@ -193,12 +220,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _subs.add(
       _player.stream.error.listen((error) {
         AppLog.note('  Player reported: $error');
+        _lastMessage = error;
         if (_errorTimer?.isActive ?? false) return;
         final gen = _generation;
         _errorTimer = Timer(_errorGrace, () {
           if (gen != _generation || !mounted || _leaving) return;
           if (_started && _player.state.playing) return; // harmless: it plays
           AppLog.note('  Skipped: it did not start after that error');
+          _skipReason = 'error, then no picture';
           if (_online && _currentSource == _currentTrailer?.url) _recheckOnline();
           _skipCurrent();
         });
@@ -259,7 +288,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Timer? _warmUp;
   bool _warm = false;
-  bool get _readyToShuffle => !_queue.isEmpty && (_warm || _queue.length >= 40);
+  bool get _readyToShuffle => !_queue.isEmpty && (_warm || _queue.length >= 400);
 
   /// A stream failed: maybe the internet went away.
   Future<void> _recheckOnline() async {
@@ -431,32 +460,58 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// A random game from the shuffle bag and one of its working trailers.
+  /// Games played recently (this run or the last ones) wait their turn
+  /// while there are others, so every start doesn't open with the same few.
   (PlayableEntry, Trailer)? _pickNew() {
-    // Saved trailers first: they start instantly. Streamed ones fill in
-    // once this round's saved ones have played.
-    final saved = _queue.nextWhere((e) => _isSaved(e) && _canPlay(e));
-    if (saved != null) return (saved, saved.trailers.first);
-    for (var tries = 0; tries <= _queue.length; tries++) {
-      final entry = _queue.next();
-      if (entry == null) return null;
-      if (!_canPlay(entry)) continue; // offline and not saved: maybe later
-      if (_isSaved(entry)) return (entry, entry.trailers.first);
-      final usable = entry.trailers.where((t) => !_badUrls.contains(t.url)).toList();
-      if (usable.isNotEmpty) return (entry, (usable..shuffle()).first);
-      // Every trailer of this game failed this session: drop the game.
-      _queue.remove(entry);
+    final recent = widget.recent?.last(_queue.length ~/ 2) ?? const <String>{};
+    bool fresh(PlayableEntry e) => !recent.contains(e.game.key);
+    bool any(PlayableEntry e) => true;
+    for (final extra in [fresh, any]) {
+      // Saved trailers first: they start instantly.
+      final saved = _queue.nextWhereAnyRound((e) => extra(e) && _isSaved(e) && _canPlay(e));
+      if (saved != null) return (saved, saved.trailers.first);
+      final streamed = _queue.nextWhereAnyRound(
+        (e) => extra(e) && _canPlay(e) && e.trailers.any((t) => !_badUrls.contains(t.url)),
+      );
+      if (streamed != null) {
+        final usable = streamed.trailers.where((t) => !_badUrls.contains(t.url)).toList();
+        return (streamed, (usable..shuffle()).first);
+      }
     }
     return null;
   }
 
-  void _show(PlayableEntry entry, Trailer trailer) {
+  bool _skippedIntro = false;
+  bool _retriedFromStart = false;
+
+  void _show(PlayableEntry entry, Trailer trailer, {bool fromStart = false}) {
+    if (!fromStart) _retriedFromStart = false;
     _stallTimer?.cancel();
     final gen = ++_generation;
+    widget.recent?.played(entry.game.key);
     setState(() {
       _current = entry;
       _currentTrailer = trailer;
       _overlayVisible = true;
+      _rating = null;
+      _details = null;
     });
+    final details = widget.details;
+    if (details != null) {
+      details(entry.game)
+          .then((d) {
+            if (gen == _generation && mounted && d != null) setState(() => _details = d);
+          })
+          .catchError((Object _) {});
+    }
+    final rating = widget.rating;
+    if (rating != null) {
+      rating(entry.game)
+          .then((r) {
+            if (gen == _generation && mounted && r != null) setState(() => _rating = r);
+          })
+          .catchError((Object _) {});
+    }
     _overlayTimer?.cancel();
     _overlayTimer = Timer(_overlayDuration, () {
       if (mounted) setState(() => _overlayVisible = false);
@@ -464,6 +519,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _stallTimer = Timer(_isSaved(entry) ? _stallTimeout : _streamStallTimeout, () {
       if (gen == _generation) {
         AppLog.note('  Skipped: no picture after ${_isSaved(entry) ? 20 : 15} s');
+        _skipReason = 'no picture after ${_isSaved(entry) ? 20 : 15} s';
         _skipCurrent();
       }
     });
@@ -472,21 +528,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _mpv('hls-bitrate', saving ? '2000000' : 'max');
     _started = false;
     _logLines = 0;
+    _lastMessage = null;
+    _skipReason = 'did not play';
     _shownAt = DateTime.now();
     _errorTimer?.cancel();
     // A trailer on screen fades out first; then the next one opens.
     final wasShowing = !_dark;
     _goDark(_fadeOut);
     if (!wasShowing) {
-      _open(entry, trailer, gen, saving);
+      _open(entry, trailer, gen, saving, fromStart);
     } else {
       Timer(_fadeOut, () {
-        if (gen == _generation && mounted) _open(entry, trailer, gen, saving);
+        if (gen == _generation && mounted) _open(entry, trailer, gen, saving, fromStart);
       });
     }
   }
 
-  Future<void> _open(PlayableEntry entry, Trailer trailer, int gen, bool saving) async {
+  Future<void> _open(
+    PlayableEntry entry,
+    Trailer trailer,
+    int gen,
+    bool saving, [
+    bool fromStart = false,
+  ]) async {
     final key = entry.game.key;
     if (_isSaved(entry) && (widget.offline.pathFor(key)?.endsWith('.m3u8') ?? false)) {
       // Older saves are many pieces: join them into one file first.
@@ -509,7 +573,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     // Skip slow openings (logos, black) and start quiet: the sound fades
     // in with the picture.
-    final skip = widget.settings.skipIntroSeconds;
+    final skip = fromStart ? 0 : widget.settings.skipIntroSeconds;
+    _skippedIntro = skip > 0;
     if (native is NativePlayer) {
       await native
           .setProperty('start', skip > 0 ? '$skip' : 'none')
@@ -527,7 +592,58 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await _player.open(Media(source));
   }
 
+  // Messages mpv prints for every trailer, which say nothing about a failure.
+  static const _harmless = [
+    'Reading plaintext playlist',
+    'Failed to create file cache',
+    'Failed to create EGL surface',
+    '_setProperty(osc',
+  ];
+  String? _lastMessage;
+  String _skipReason = 'did not play';
+
+  /// One line for the "didn't play" list: which game, what kind of file,
+  /// why, and the player's last complaint.
+  void _noteProblem() {
+    final entry = _current;
+    final trailer = _currentTrailer;
+    if (entry == null || trailer == null) return;
+    final source = _currentSource ?? trailer.url;
+    final saved = _isSaved(entry);
+    String kind() {
+      if (saved) return 'saved file ${source.split(RegExp(r'[\\/]')).last}';
+      final path = Uri.tryParse(source)?.path.toLowerCase() ?? '';
+      final type = path.endsWith('.m3u8')
+          ? 'HLS'
+          : path.endsWith('.mpd')
+          ? 'DASH'
+          : path.endsWith('.webm')
+          ? 'WebM'
+          : path.endsWith('.mp4')
+          ? 'MP4'
+          : 'other';
+      return 'streamed $type';
+    }
+
+    AppLog.problem(
+      '${entry.game.title} [${entry.game.systemLabel}] · ${kind()} · $_skipReason'
+      '${_skippedIntro || _retriedFromStart ? ' · tried from the start too' : ''}'
+      '${_online ? '' : ' · offline'}'
+      '${_lastMessage == null ? '' : ' · last message: $_lastMessage'}',
+    );
+  }
+
   void _skipCurrent() {
+    // Started part-way in (skip openings) and it didn't play: some files
+    // can't start mid-way. Try once more from the beginning first.
+    final entry = _current, trailer = _currentTrailer;
+    if (_skippedIntro && !_retriedFromStart && entry != null && trailer != null) {
+      _retriedFromStart = true;
+      AppLog.note('  Trying again from the beginning');
+      _show(entry, trailer, fromStart: true);
+      return;
+    }
+    _noteProblem();
     final source = _currentSource;
     if (source != null) _badUrls.add(source);
     _playNext();
@@ -536,6 +652,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _launch() async {
     final entry = _current;
     if (entry == null || _leaving || _inGrace) {
+      if (_launching == null) {
+        _showToast(
+          entry == null
+              ? 'No game on screen yet'
+              : _inGrace
+              ? 'Just starting up. Press Ⓐ again in a moment'
+              : 'One moment…',
+        );
+      }
       AppLog.note(
         'Play pressed but ignored (${entry == null
             ? 'no game on screen'
@@ -546,6 +671,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     _leaving = true;
+    final game = entry.game;
+    setState(() {
+      _launching = switch (game.action) {
+        LaunchAction.play => 'Starting ${game.title}…',
+        LaunchAction.install => 'Opening the install page for ${game.title}…',
+        LaunchAction.openInWinhanced => 'Opening Winhanced…',
+      };
+      _launchedAt = DateTime.now();
+    });
+    _launchSlowTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && _launching != null) {
+        setState(() => _launching = '${_launching!}\nStill starting. Ⓑ closes TrailerSaver');
+      }
+    });
     AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
     AppWindow.noteWindowsBeforeLaunch();
     var result = await widget.launcher.launch(entry.game.launch);
@@ -563,10 +702,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
       case Ok():
         // The trailer keeps playing until the launched window (game,
         // install page) appears; then it stops and that window takes over.
-        await AppWindow.handOverAfterLaunch(beforeHide: _player.pause);
+        // Games can take a while to open their window (Steam starting,
+        // shaders...); store pages are quicker.
+        await AppWindow.handOverAfterLaunch(
+          beforeHide: _player.pause,
+          wait: Duration(seconds: game.action == LaunchAction.play ? 120 : 30),
+          visibleWait: Duration(seconds: game.action == LaunchAction.play ? 12 : 20),
+        );
         widget.onLaunched();
       case Err(:final failure):
         _leaving = false;
+        _launchSlowTimer?.cancel();
+        setState(() => _launching = null);
         setState(() => _notice = failure.message);
         Timer(const Duration(seconds: 5), () {
           if (mounted) setState(() => _notice = null);
@@ -641,13 +788,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // One press can arrive twice from different sources (a controller seen
     // twice in Xbox mode/Winhanced, or as a key and a button) meaning two
     // things, e.g. "next" and "stop". Any real command next to a stop wins.
+    if (command == PlayerCommand.exit && _launching != null) {
+      // Waiting for the game's window: a stop button closes TrailerSaver
+      // now (not the echo of the Ⓐ press itself).
+      final since = now.difference(_launchedAt ?? now);
+      if (since > const Duration(milliseconds: 1500)) {
+        AppLog.note('Stop pressed while the game starts ($from)');
+        AppWindow.stopWaiting();
+      }
+      return;
+    }
     if (command == PlayerCommand.exit && !_timedOut) {
       if (now.difference(_lastAction) < const Duration(milliseconds: 400)) {
         AppLog.note('Ignored stop ($from) right after another button');
         return;
       }
       _pendingExit?.cancel();
-      _pendingExit = Timer(Duration(milliseconds: exitDelay), () => _exit(from));
+      // Controller presses were already held back a moment in
+      // ControllerInput; keys wait here.
+      final wait = from == 'controller' ? 100 : exitDelay;
+      _pendingExit = Timer(Duration(milliseconds: wait), () => _exit(from));
       return;
     }
     if (command != PlayerCommand.exit) {
@@ -704,6 +864,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _overlayTimer?.cancel();
     _playLimitTimer?.cancel();
     _toastTimer?.cancel();
+    _launchSlowTimer?.cancel();
     _onlineTimer?.cancel();
     _player.dispose();
     super.dispose();
@@ -761,7 +922,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
                 if (!_online && _current != null) const _OfflineBadge(),
-                if (_current != null) _TitleOverlay(game: _current!.game, visible: _overlayVisible),
+                if (_current != null && _launching == null)
+                  _TitleOverlay(
+                    game: _current!.game,
+                    showHints: _overlayVisible,
+                    rating: _rating,
+                    details: _details,
+                  ),
+                if (_launching != null) _LaunchCard(text: _launching!),
                 if (_current != null)
                   _CornerTags(
                     game: _current!.game,
@@ -881,66 +1049,137 @@ class _Toast extends StatelessWidget {
 /// few seconds, comes back when the trailer changes.
 class _TitleOverlay extends StatelessWidget {
   final Game game;
-  final bool visible;
-  const _TitleOverlay({required this.game, required this.visible});
+
+  /// The button hints show for a few seconds per trailer; the rest of the
+  /// card (name, system, rating) stays while it plays.
+  final bool showHints;
+  final SteamRating? rating;
+  final SteamDetails? details;
+  const _TitleOverlay({required this.game, required this.showHints, this.rating, this.details});
 
   String get _hint => switch (game.action) {
-    LaunchAction.play => 'Enter / Ⓐ to play',
-    LaunchAction.install => 'Enter / Ⓐ to install',
-    LaunchAction.openInWinhanced => 'Enter / Ⓐ to open in Winhanced',
+    LaunchAction.play => 'Ⓐ play',
+    LaunchAction.install => 'Ⓐ install',
+    LaunchAction.openInWinhanced => 'Ⓐ open in Winhanced',
   };
 
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
+    const anim = Duration(milliseconds: 400);
+    final rating = this.rating;
     return Positioned(
-      left: 48,
-      bottom: 48,
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: const Duration(milliseconds: 600),
+      left: 40,
+      bottom: 40,
+      child: IgnorePointer(
         child: ClipRRect(
           // Clip instead of borderRadius: rounded corners can't be combined
           // with a one-sided border.
           borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          child: AnimatedContainer(
+            duration: anim,
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: showHints ? 12 : 8),
             decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.6),
+              color: Colors.black.withValues(alpha: showHints ? 0.6 : 0.45),
               border: Border(left: BorderSide(color: accent, width: 4)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  game.title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w600,
+            child: AnimatedSize(
+              duration: anim,
+              alignment: Alignment.bottomLeft,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedDefaultTextStyle(
+                    duration: anim,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: showHints ? 26 : 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    child: Text(game.title),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.25),
-                    border: Border.all(color: accent),
-                    borderRadius: BorderRadius.circular(4),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.25),
+                          border: Border.all(color: accent),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          game.systemLabel,
+                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                        ),
+                      ),
+                      if (details != null && details!.label.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          details!.label,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
+                      if (rating != null) ...[
+                        const SizedBox(width: 10),
+                        const Icon(Icons.thumb_up_alt_outlined, color: Colors.white70, size: 15),
+                        const SizedBox(width: 4),
+                        Text(
+                          rating.label,
+                          style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        ),
+                      ],
+                    ],
                   ),
-                  child: Text(
-                    game.systemLabel,
-                    style: const TextStyle(color: Colors.white, fontSize: 14, letterSpacing: 0.5),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '$_hint  ·  ◀ ▶ browse  ·  Ⓨ / F favorite',
-                  style: const TextStyle(color: Colors.white70, fontSize: 16),
-                ),
-              ],
+                  if (showHints) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '$_hint  ·  ◀ ▶ browse  ·  ▲ ▼ which games  ·  Ⓨ favorite',
+                      style: const TextStyle(color: Colors.white70, fontSize: 15),
+                    ),
+                  ],
+                ],
+              ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown the moment Ⓐ is pressed, until the game or install page appears.
+class _LaunchCard extends StatelessWidget {
+  final String text;
+  const _LaunchCard({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Positioned(
+      left: 40,
+      bottom: 40,
+      child: IgnorePointer(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.75),
+            border: Border.all(color: accent, width: 2),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 3, color: accent),
+              ),
+              const SizedBox(width: 14),
+              Text(text, style: const TextStyle(color: Colors.white, fontSize: 20, height: 1.4)),
+            ],
           ),
         ),
       ),
