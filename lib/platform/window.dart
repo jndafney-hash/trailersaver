@@ -218,21 +218,17 @@ class AppWindow {
   // ── Handing the screen to what we launched ─────────────────────────────
 
   static Set<int> _windowsBefore = {};
-  static final List<int> _enumerated = [];
-
-  static int _collect(int hwnd, int _) {
-    _enumerated.add(hwnd);
-    return 1;
-  }
 
   /// Visible, titled top-level windows of other programs, front first.
+  /// Walks them with FindWindowEx (no callback: the EnumWindows callback
+  /// version found nothing on the user's PC).
   static List<(int, String)> _otherWindows() {
     final user32 = DynamicLibrary.open('user32.dll');
-    final enumWindows = user32
+    final findWindowEx = user32
         .lookupFunction<
-          Int32 Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, IntPtr),
-          int Function(Pointer<NativeFunction<Int32 Function(IntPtr, IntPtr)>>, int)
-        >('EnumWindows');
+          IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
+          int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)
+        >('FindWindowExW');
     final visible = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
       'IsWindowVisible',
     );
@@ -249,13 +245,14 @@ class AppWindow {
           Uint32 Function(IntPtr, Pointer<Uint32>),
           int Function(int, Pointer<Uint32>)
         >('GetWindowThreadProcessId');
-    _enumerated.clear();
-    enumWindows(Pointer.fromFunction<Int32 Function(IntPtr, IntPtr)>(_collect, 0), 0);
     final out = <(int, String)>[];
     final pidOut = calloc<Uint32>();
     final buf = calloc<Uint16>(256).cast<Utf16>();
     try {
-      for (final hwnd in _enumerated) {
+      var hwnd = 0;
+      for (var guard = 0; guard < 5000; guard++) {
+        hwnd = findWindowEx(0, hwnd, nullptr, nullptr);
+        if (hwnd == 0) break;
         if (visible(hwnd) == 0 || textLength(hwnd) == 0) continue;
         threadOf(hwnd, pidOut);
         if (pidOut.value == pid) continue;
@@ -278,8 +275,10 @@ class AppWindow {
     if (!Platform.isWindows) return;
     try {
       _windowsBefore = {for (final (h, _) in _otherWindows()) h};
-    } catch (_) {
+      AppLog.note('  ${_windowsBefore.length} other windows open before launching');
+    } catch (e) {
       _windowsBefore = {};
+      AppLog.note('  Couldn\'t list windows: $e');
     }
     try {
       const asfwAny = -1;
@@ -319,8 +318,8 @@ class AppWindow {
 
     Future<void> hide() async {
       await stop();
-      await windowManager.setAlwaysOnTop(false);
-      await windowManager.hide();
+      await _hideWindow();
+      _restorePrevious();
     }
 
     try {
@@ -457,6 +456,79 @@ class AppWindow {
     }
   }
 
+  /// Hides TrailerSaver's window for real. A fullscreen window hidden only
+  /// through window_manager could stay on screen as a black rectangle, so
+  /// on Windows it is also hidden directly and dropped from "always on top".
+  static Future<void> _hideWindow() async {
+    _keepFilling(false);
+    if (Platform.isWindows) {
+      try {
+        final user32 = DynamicLibrary.open('user32.dll');
+        final showWindow = user32
+            .lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('ShowWindow');
+        final setPos = user32
+            .lookupFunction<
+              Int32 Function(IntPtr, IntPtr, Int32, Int32, Int32, Int32, Uint32),
+              int Function(int, int, int, int, int, int, int)
+            >('SetWindowPos');
+        const swHide = 0, notTopmost = -2;
+        const noMove = 0x2, noSize = 0x1, noActivate = 0x10;
+        for (final hwnd in _ourWindows()) {
+          setPos(hwnd, notTopmost, 0, 0, 0, 0, noMove | noSize | noActivate);
+          showWindow(hwnd, swHide);
+        }
+        AppLog.note('  TrailerSaver hidden');
+      } catch (e) {
+        AppLog.note('  Couldn\'t hide directly: $e');
+      }
+    }
+    try {
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.hide();
+    } catch (_) {}
+  }
+
+  /// Gives the window that was in front before TrailerSaver its place back.
+  static void _restorePrevious() {
+    if (!Platform.isWindows || _previous == 0) return;
+    try {
+      final user32 = DynamicLibrary.open('user32.dll');
+      final isWindow = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsWindow');
+      if (isWindow(_previous) != 0) _bringToFront(_previous);
+    } catch (_) {}
+  }
+
+  /// TrailerSaver's own top-level windows (Windows).
+  static List<int> _ourWindows() {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final findWindowEx = user32
+        .lookupFunction<
+          IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
+          int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)
+        >('FindWindowExW');
+    final threadOf = user32
+        .lookupFunction<
+          Uint32 Function(IntPtr, Pointer<Uint32>),
+          int Function(int, Pointer<Uint32>)
+        >('GetWindowThreadProcessId');
+    final cls = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16();
+    final pidOut = calloc<Uint32>();
+    final out = <int>[];
+    try {
+      var hwnd = 0;
+      while (true) {
+        hwnd = findWindowEx(0, hwnd, cls, nullptr);
+        if (hwnd == 0) break;
+        threadOf(hwnd, pidOut);
+        if (pidOut.value == pid) out.add(hwnd);
+      }
+    } finally {
+      calloc.free(cls);
+      calloc.free(pidOut);
+    }
+    return out;
+  }
+
   /// The window that was in front before TrailerSaver opened (Windows).
   static int _previous = 0;
 
@@ -474,15 +546,8 @@ class AppWindow {
     if (!_isDesktop) return;
     _keepFilling(false);
     try {
-      await windowManager.setAlwaysOnTop(false);
-      await windowManager.hide();
-      if (Platform.isWindows && _previous != 0) {
-        final user32 = DynamicLibrary.open('user32.dll');
-        final isWindow = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
-          'IsWindow',
-        );
-        if (isWindow(_previous) != 0) _bringToFront(_previous);
-      }
+      await _hideWindow();
+      _restorePrevious();
     } catch (_) {}
   }
 

@@ -172,7 +172,15 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
   the game's window to the front when it appears (install pages: 20/30 s).
   `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the
-  open windows when none appears (to diagnose). After 10 s it adds "Ⓑ closes TrailerSaver";
+  open windows when none appears (to diagnose). Windows are listed with a
+  `FindWindowExW` loop: the `EnumWindows` + `Pointer.fromFunction` version
+  returned 0 windows on the user's PC. Hiding uses `ShowWindow(SW_HIDE)` +
+  not-topmost directly (window_manager's hide of a fullscreen window could
+  leave a black screen), then the window in front before start is restored.
+- Shuffle: `RecentStore` (prefs `player.recent`, last 300 games) is kept
+  across runs; picks avoid the last half-library's worth while others are
+  left (`ShuffleQueue.nextWhereAnyRound`). Start waits 2.5 s (no 40-game
+  shortcut). After 10 s it adds "Ⓑ closes TrailerSaver";
   a stop press (> 1.5 s after Ⓐ) calls `AppWindow.stopWaiting()`.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the

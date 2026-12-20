@@ -21,6 +21,7 @@ import '../../services/launcher.dart';
 import '../../services/offline_store.dart';
 import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
+import '../../services/recent_store.dart';
 import '../../services/shuffle_queue.dart';
 import '../../trailers/steam_store/steam_reviews.dart';
 
@@ -69,6 +70,9 @@ class PlayerScreen extends StatefulWidget {
   /// Steam review summary for the info card (null: unknown / not on Steam).
   final Future<SteamRating?> Function(Game)? rating;
 
+  /// Games played recently, kept between runs (picked last).
+  final RecentStore? recent;
+
   /// Genres and release year for the info card.
   final Future<SteamDetails?> Function(Game)? details;
 
@@ -90,6 +94,7 @@ class PlayerScreen extends StatefulWidget {
     this.onShowGamesChanged,
     this.rating,
     this.details,
+    this.recent,
   });
 
   @override
@@ -277,7 +282,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Timer? _warmUp;
   bool _warm = false;
-  bool get _readyToShuffle => !_queue.isEmpty && (_warm || _queue.length >= 40);
+  bool get _readyToShuffle => !_queue.isEmpty && _warm;
 
   /// A stream failed: maybe the internet went away.
   Future<void> _recheckOnline() async {
@@ -449,20 +454,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// A random game from the shuffle bag and one of its working trailers.
+  /// Games played recently (this run or the last ones) wait their turn
+  /// while there are others, so every start doesn't open with the same few.
   (PlayableEntry, Trailer)? _pickNew() {
-    // Saved trailers first: they start instantly. Streamed ones fill in
-    // once this round's saved ones have played.
-    final saved = _queue.nextWhere((e) => _isSaved(e) && _canPlay(e));
-    if (saved != null) return (saved, saved.trailers.first);
-    for (var tries = 0; tries <= _queue.length; tries++) {
-      final entry = _queue.next();
-      if (entry == null) return null;
-      if (!_canPlay(entry)) continue; // offline and not saved: maybe later
-      if (_isSaved(entry)) return (entry, entry.trailers.first);
-      final usable = entry.trailers.where((t) => !_badUrls.contains(t.url)).toList();
-      if (usable.isNotEmpty) return (entry, (usable..shuffle()).first);
-      // Every trailer of this game failed this session: drop the game.
-      _queue.remove(entry);
+    final recent = widget.recent?.last(_queue.length ~/ 2) ?? const <String>{};
+    bool fresh(PlayableEntry e) => !recent.contains(e.game.key);
+    bool any(PlayableEntry e) => true;
+    for (final extra in [fresh, any]) {
+      // Saved trailers first: they start instantly.
+      final saved = _queue.nextWhereAnyRound((e) => extra(e) && _isSaved(e) && _canPlay(e));
+      if (saved != null) return (saved, saved.trailers.first);
+      final streamed = _queue.nextWhereAnyRound(
+        (e) => extra(e) && _canPlay(e) && e.trailers.any((t) => !_badUrls.contains(t.url)),
+      );
+      if (streamed != null) {
+        final usable = streamed.trailers.where((t) => !_badUrls.contains(t.url)).toList();
+        return (streamed, (usable..shuffle()).first);
+      }
     }
     return null;
   }
@@ -474,6 +482,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!fromStart) _retriedFromStart = false;
     _stallTimer?.cancel();
     final gen = ++_generation;
+    widget.recent?.played(entry.game.key);
     setState(() {
       _current = entry;
       _currentTrailer = trailer;
