@@ -709,7 +709,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return;
       }
       _pendingExit?.cancel();
-      _pendingExit = Timer(Duration(milliseconds: exitDelay), () => _exit(from));
+      // Controller presses were already held back a moment in
+      // ControllerInput; keys wait here.
+      final wait = from == 'controller' ? 100 : exitDelay;
+      _pendingExit = Timer(Duration(milliseconds: wait), () => _exit(from));
       return;
     }
     if (command != PlayerCommand.exit) {

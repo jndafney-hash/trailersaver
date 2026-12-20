@@ -400,6 +400,8 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   Future<void> _stop({String? error}) async {
+    // As a screensaver: vanish first, tidy up unseen.
+    if (widget.screensaverMode) await AppWindow.hideNow();
     final c = _catalog;
     c?.removeListener(_onCatalogChanged);
     setState(() {

@@ -28,6 +28,7 @@ class AppWindow {
   }) async {
     if (_isDesktop) {
       await windowManager.ensureInitialized();
+      if (Platform.isWindows) _rememberPrevious();
       final moveFirst = screensaver && monitorId != null;
       await windowManager.waitUntilReadyToShow(
         WindowOptions(
@@ -48,7 +49,9 @@ class AppWindow {
             if (monitor != null) await _moveTo(monitor);
             await windowManager.setFullScreen(true);
           }
-          if (screensaver && !moveFirst) await windowManager.maximize();
+          // No maximize first: starting maximized left the picture offset
+          // (off-centre, grey edge) after going fullscreen. Same path as the
+          // Play button now: normal window, then fullscreen.
           await windowManager.show();
           if (takeFocus) await focus();
         },
@@ -70,13 +73,14 @@ class AppWindow {
     _fitTimer = null;
     _misfits = 0;
     if (!on || !Platform.isWindows) return;
-    _fitTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _fitTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
       try {
         final view = PlatformDispatcher.instance.views.firstOrNull;
         if (view == null) return;
         final bounds = await windowManager.getBounds();
         final have = view.physicalSize / view.devicePixelRatio;
-        final small = have.width < bounds.width * 0.9 || have.height < bounds.height * 0.9;
+        // Even a few pixels off shows as a grey edge and an off-centre picture.
+        final small = have.width < bounds.width - 2 || have.height < bounds.height - 2;
         if (_checks++ == 1) {
           AppLog.note(
             'Window check: picture ${have.width.round()}x${have.height.round()}, window '
@@ -110,6 +114,8 @@ class AppWindow {
         _boundsBeforeFullScreen = await windowManager.getBounds();
         if (monitor != null) await _moveTo(monitor);
         await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
+        // Any edge the picture doesn't cover stays black, not grey.
+        await windowManager.setBackgroundColor(const Color(0xFF000000));
         await windowManager.setAlwaysOnTop(true);
         await windowManager.setFullScreen(true);
         await windowManager.focus();
@@ -399,9 +405,39 @@ class AppWindow {
     }
   }
 
+  /// The window that was in front before TrailerSaver opened (Windows).
+  static int _previous = 0;
+
+  static void _rememberPrevious() {
+    try {
+      final user32 = DynamicLibrary.open('user32.dll');
+      _previous = user32.lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow')();
+    } catch (_) {}
+  }
+
+  /// Dismissing the screensaver: get out of the way at once (hide, and put
+  /// back whatever was in front before), so the rest of closing down is
+  /// never seen.
+  static Future<void> hideNow() async {
+    if (!_isDesktop) return;
+    _keepFilling(false);
+    try {
+      await windowManager.setAlwaysOnTop(false);
+      await windowManager.hide();
+      if (Platform.isWindows && _previous != 0) {
+        final user32 = DynamicLibrary.open('user32.dll');
+        final isWindow = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+          'IsWindow',
+        );
+        if (isWindow(_previous) != 0) _bringToFront(_previous);
+      }
+    } catch (_) {}
+  }
+
   static Future<void> quit() async {
     if (_isDesktop) {
-      await windowManager.destroy();
+      // Closing can hang on a busy video player; never stay around for it.
+      await windowManager.destroy().timeout(const Duration(seconds: 2), onTimeout: () => exit(0));
     } else if (AndroidBridge.available) {
       await AndroidBridge.quit(); // also ends the screensaver
     } else {
