@@ -287,6 +287,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     super.initState();
     Power.startWatching();
     _s.settingsStore.load().then((settings) async {
+      if (widget.screensaverMode) AppLog.note('Settings loaded');
       await _s.findEsde(settings);
       if (!widget.extraCopy) AppHome.settle(settings);
       _s.offlineSync.configure(settings);
@@ -296,6 +297,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       if (!widget.extraCopy && !widget.screensaverMode) _checkForNewTrailers(settings);
       setState(() => _settings = settings);
       if (widget.screensaverMode) {
+        AppLog.note('Libraries checked (can start: ${_s.canStart(settings)})');
         if (_s.canStart(settings)) {
           _start(settings);
         } else {

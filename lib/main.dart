@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -55,6 +56,17 @@ Future<void> main(List<String> args) async {
     'Started ${AppVersion.label}${launch.screensaver ? ' (screensaver)' : ''}'
     '${launch.child ? ' on an extra monitor' : ''}',
   );
+  // Any crash ends up in the playback log (a black screensaver otherwise
+  // leaves no trace).
+  final flutterError = FlutterError.onError;
+  FlutterError.onError = (d) {
+    AppLog.note('Error: ${d.exceptionAsString()}');
+    flutterError?.call(d);
+  };
+  PlatformDispatcher.instance.onError = (e, st) {
+    AppLog.note('Error: $e');
+    return false;
+  };
   MediaKit.ensureInitialized();
   final child = launch.child && launch.monitor != null;
   if (child && launch.parent != null) ExtraMonitors.exitWhenParentGone(launch.parent!);
@@ -63,6 +75,7 @@ Future<void> main(List<String> args) async {
     monitorId: child ? launch.monitor : null,
     takeFocus: !child,
   );
+  AppLog.note('Window ready');
   if (launch.screensaver && !child && args.any((a) => a.toLowerCase().startsWith('/s'))) {
     IdleWatcher.note('Trailers window opened');
   }
@@ -71,6 +84,7 @@ Future<void> main(List<String> args) async {
     await getApplicationSupportDirectory(),
     extraCopy: child,
   );
+  AppLog.note('Services ready');
   runApp(
     TrailerSaverApp(
       services: services,

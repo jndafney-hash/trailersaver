@@ -13,34 +13,57 @@ abstract final class WinhancedLinks {
   static Future<String> report() async {
     if (!isSupported) return 'Only on Windows.';
     final out = StringBuffer();
-    String? command;
+    final folders = <String>{};
+    void addExe(String? path) {
+      final p = path?.trim().replaceAll('"', '');
+      if (p == null || p.isEmpty) return;
+      final f = File(p);
+      folders.add(f.existsSync() ? f.parent.path : p);
+    }
+
+    // How Windows opens winhanced:// links (as an app or a packaged app).
     for (final root in [r'HKCU\Software\Classes', 'HKCR']) {
-      try {
-        final r = await Process.run('reg', [
-          'query',
-          '$root\\winhanced\\shell\\open\\command',
-          '/ve',
-        ]);
-        final m = RegExp(r'REG_\w+\s+(.+)').firstMatch('${r.stdout}');
-        if (m != null) {
-          command = m.group(1)!.trim();
-          break;
-        }
-      } catch (_) {}
+      final text = await _run('reg', ['query', '$root\\winhanced', '/s']);
+      if (text.trim().isEmpty || text.contains('ERROR')) continue;
+      out.writeln('Registry $root\\winhanced:');
+      for (final l in text.split('\n').where((l) => l.trim().isNotEmpty).take(12)) {
+        out.writeln('  ${l.trim()}');
+      }
+      for (final m in RegExp(r'"([^"]+\.exe)"|(\S+\.exe)', caseSensitive: false).allMatches(text)) {
+        addExe(m.group(1) ?? m.group(2));
+      }
     }
-    out.writeln('Link handler: ${command ?? 'not found'}');
-    final exe = command == null
-        ? null
-        : RegExp(r'^"([^"]+)"|^(\S+)').firstMatch(command)?.let((m) => m.group(1) ?? m.group(2));
-    final dir = exe == null ? null : File(exe).parent;
-    if (dir == null || !dir.existsSync()) {
-      out.writeln('Winhanced program folder not found.');
-      return out.toString();
+    // A packaged (Store-style) install, and the running program.
+    addExe(
+      await _ps(r"(Get-AppxPackage *winhanced* | Select-Object -First 1).InstallLocation + '\x'")
+          .then((p) => p.trim() == r'\x' ? null : p.trim()),
+    );
+    for (final p in (await _ps(
+      r'(Get-Process winhanced* -ErrorAction SilentlyContinue).Path',
+    )).split('\n')) {
+      addExe(p);
     }
-    out.writeln('Folder: ${dir.path}');
+    final env = Platform.environment;
+    for (final base in [
+      env['ProgramFiles'],
+      env['ProgramFiles(x86)'],
+      '${env['LOCALAPPDATA']}\\Programs',
+    ]) {
+      if (base != null) folders.add('$base\\Winhanced');
+    }
+    final existing = folders.where((f) => Directory(f).existsSync()).toList();
+    out.writeln('Program folders: ${existing.isEmpty ? 'none found' : existing.join(', ')}');
+    if (existing.isEmpty) return out.toString();
+
     // Reading big program files takes a moment: off the UI thread.
-    final (found, scanned, problem) = await Isolate.run(() => _scan(dir.path));
-    if (problem != null) out.writeln('Stopped early: $problem');
+    final found = <String>{};
+    var scanned = 0;
+    for (final dir in existing) {
+      final (f, n, problem) = await Isolate.run(() => _scan(dir));
+      found.addAll(f);
+      scanned += n;
+      if (problem != null) out.writeln('Stopped early in $dir: $problem');
+    }
     out.writeln('Looked in $scanned program files.');
     out.writeln(found.isEmpty ? 'No winhanced:// links found.' : 'Links found:');
     for (final l in found.toList()..sort()) {
@@ -48,6 +71,18 @@ abstract final class WinhancedLinks {
     }
     return out.toString();
   }
+
+  static Future<String> _run(String exe, List<String> args) async {
+    try {
+      final r = await Process.run(exe, args);
+      return '${r.stdout}';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static Future<String> _ps(String command) =>
+      _run('powershell', ['-NoProfile', '-NonInteractive', '-Command', command]);
 
   static (Set<String>, int, String?) _scan(String folder) {
     final found = <String>{};
@@ -84,8 +119,4 @@ abstract final class WinhancedLinks {
     }
     return found;
   }
-}
-
-extension<T> on T {
-  R let<R>(R Function(T) f) => f(this);
 }

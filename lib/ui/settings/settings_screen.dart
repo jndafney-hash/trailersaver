@@ -273,16 +273,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context,
       'Playback log',
       [
-        if (lines.isEmpty) 'Nothing logged yet.' else ...lines,
-        if (starts.isNotEmpty) ...['', '— Starts —', ...starts],
+        if (starts.isNotEmpty) ...['— Starts —', ...starts, ''],
         if (WindowsScreensaver.isSupported) ...[
-          '',
           '— Windows screensaver —',
           scr == null
               ? 'None chosen'
               : '$scr (${scrFile!.existsSync() ? '${scrFile.lengthSync()} bytes' : 'FILE MISSING'})',
           'This program: ${Platform.resolvedExecutable} (${File(Platform.resolvedExecutable).lengthSync()} bytes)',
         ],
+        '',
+        '— Playback log (newest at the bottom) —',
+        if (lines.isEmpty) 'Nothing logged yet.' else ...lines,
       ].join('\n'),
     );
   }
