@@ -23,6 +23,7 @@ import '../../services/offline_store.dart';
 import '../../services/player_input.dart';
 import '../../services/settings_store.dart';
 import '../../services/recent_store.dart';
+import '../../services/launch_times.dart';
 import '../../services/shuffle_queue.dart';
 import '../../trailers/steam_store/steam_reviews.dart';
 
@@ -74,6 +75,9 @@ class PlayerScreen extends StatefulWidget {
   /// Games played recently, kept between runs (picked last).
   final RecentStore? recent;
 
+  /// How long games took to start before (launch screen's bar).
+  final LaunchTimes? launchTimes;
+
   /// Genres and release year for the info card.
   final Future<SteamDetails?> Function(Game)? details;
 
@@ -96,6 +100,7 @@ class PlayerScreen extends StatefulWidget {
     this.rating,
     this.details,
     this.recent,
+    this.launchTimes,
   });
 
   @override
@@ -167,6 +172,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// The trailer's last picture, shown blurred behind the launch screen.
   Uint8List? _launchStill;
+
+  /// How long this launch is expected to take (fills the bar).
+  Duration _launchExpected = const Duration(seconds: 20);
   static const _launchFade = Duration(milliseconds: 500);
   Timer? _launchSlowTimer;
 
@@ -687,6 +695,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         LaunchAction.openInWinhanced => 'Opening Winhanced…',
       };
       _launchedAt = DateTime.now();
+      _launchExpected =
+          widget.launchTimes?.expected(
+            game.key,
+            fallback: Duration(seconds: game.action == LaunchAction.play ? 20 : 6),
+          ) ??
+          const Duration(seconds: 20);
     });
     unawaited(_fadeToLaunchScreen());
     _launchSlowTimer = Timer(const Duration(seconds: 10), () {
@@ -713,11 +727,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         // install page) appears; then that window takes over. Games can
         // take a while to open their window (Steam starting, shaders...);
         // store pages are quicker.
-        await AppWindow.handOverAfterLaunch(
+        final took = await AppWindow.handOverAfterLaunch(
           beforeHide: _player.pause,
           wait: Duration(seconds: game.action == LaunchAction.play ? 120 : 30),
           visibleWait: Duration(seconds: game.action == LaunchAction.play ? 12 : 20),
         );
+        if (took != null) widget.launchTimes?.note(game.key, took);
         widget.onLaunched();
       case Err(:final failure):
         _leaving = false;
@@ -963,6 +978,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   _LaunchScreen(
                     game: _current!.game,
                     status: _launching!,
+                    startedAt: _launchedAt ?? DateTime.now(),
+                    expected: _launchExpected,
                     rating: _rating,
                     details: _details,
                     still: _launchStill,
@@ -1189,25 +1206,59 @@ class _TitleOverlay extends StatelessWidget {
 
 /// Shown the moment Ⓐ is pressed, until the game or install page appears:
 /// the trailer fades out behind it, and the game's details fill the wait.
-class _LaunchScreen extends StatelessWidget {
+class _LaunchScreen extends StatefulWidget {
   final Game game;
   final String status;
+  final DateTime startedAt;
+  final Duration expected;
   final SteamRating? rating;
   final SteamDetails? details;
   final Uint8List? still;
   const _LaunchScreen({
     required this.game,
     required this.status,
+    required this.startedAt,
+    required this.expected,
     this.rating,
     this.details,
     this.still,
   });
 
   @override
+  State<_LaunchScreen> createState() => _LaunchScreenState();
+}
+
+class _LaunchScreenState extends State<_LaunchScreen> {
+  /// Moves the bar along.
+  late final Timer _tick = Timer.periodic(
+    const Duration(milliseconds: 100),
+    (_) => setState(() {}),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _tick;
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    final details = this.details;
-    final rating = this.rating;
+    final game = widget.game;
+    final status = widget.status;
+    final still = widget.still;
+    final details = widget.details;
+    final rating = widget.rating;
+    final progress = LaunchTimes.progress(
+      DateTime.now().difference(widget.startedAt),
+      widget.expected,
+    );
     final kicker = switch (game.action) {
       LaunchAction.play => 'LAUNCHING',
       LaunchAction.install => 'GET IT',
@@ -1246,7 +1297,7 @@ class _LaunchScreen extends StatelessWidget {
               if (still != null)
                 ImageFiltered(
                   imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Image.memory(still!, fit: BoxFit.cover, gaplessPlayback: true),
+                  child: Image.memory(still, fit: BoxFit.cover, gaplessPlayback: true),
                 ),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -1317,6 +1368,7 @@ class _LaunchScreen extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(2),
                         child: LinearProgressIndicator(
+                          value: progress,
                           minHeight: 4,
                           color: accent,
                           backgroundColor: Colors.white12,

@@ -400,12 +400,14 @@ class AppWindow {
   /// If nothing shows within [visibleWait], TrailerSaver hides anyway (some
   /// games only appear once nothing covers the screen) and keeps watching,
   /// unseen, until [wait]: the game's window is then brought to the front.
-  static Future<void> handOverAfterLaunch({
+  /// Returns how long the new window took to appear, or null if none was
+  /// seen (only used to pace the launch screen's bar; changes nothing else).
+  static Future<Duration?> handOverAfterLaunch({
     Duration wait = const Duration(seconds: 8),
     Duration? visibleWait,
     Future<void> Function()? beforeHide,
   }) async {
-    if (_handedOver) return;
+    if (_handedOver) return null;
     _handedOver = true;
     _stopWaiting = false;
     var stopped = false;
@@ -424,7 +426,7 @@ class AppWindow {
     }
 
     try {
-      if (!Platform.isWindows) return;
+      if (!Platform.isWindows) return null;
       final start = DateTime.now();
       final shownUntil = start.add(visibleWait ?? wait);
       final until = start.add(wait);
@@ -440,7 +442,7 @@ class AppWindow {
           // Hiding wouldn't uncover the user's desktop: only closing does.
           _logWindows('  No game window after ${now.difference(start).inSeconds} s');
           AppLog.note('  Closing so the normal desktop (and the game) comes back');
-          return;
+          return null;
         }
         if (!hidden && !now.isBefore(shownUntil)) {
           _logWindows('  No game window after ${now.difference(start).inSeconds} s');
@@ -459,21 +461,24 @@ class AppWindow {
         } else {
           _logWindows('  No new window appeared in ${wait.inSeconds} s; closing');
         }
-        return;
+        return null;
       }
+      final took = DateTime.now().difference(start);
       AppLog.note(
-        '  New window after ${DateTime.now().difference(start).inSeconds} s: '
+        '  New window after ${took.inSeconds} s: '
         '"${target.$2}"; ${_separateDesktop ? 'closing so it shows' : 'putting it in front'}',
       );
       // On a separate desktop, closing TrailerSaver is what shows it.
-      if (_separateDesktop) return;
+      if (_separateDesktop) return took;
       if (!hidden) await hide();
       _bringToFront(target.$1);
       // Give Windows a moment before our window is destroyed.
       await Future<void>.delayed(const Duration(milliseconds: 400));
       _bringToFront(target.$1);
+      return took;
     } catch (e) {
       AppLog.note('  Couldn\'t hand over the screen: $e');
+      return null;
     } finally {
       await stop();
     }

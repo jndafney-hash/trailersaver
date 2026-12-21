@@ -196,7 +196,12 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   for 25 s) were reverted at the user's request: build 64 launched games
   most reliably. Known in 64: Winhanced's home shows ~5-10 s between the
   launch screen and the game. Any retry: one small change at a time, and
-  get the playback log ("Launching…" lines) first. Games: 12 s shown,
+  get the playback log ("Launching…" lines) first.
+- Build 68: only the learning bar from 65 came back (user's request):
+  `LaunchTimes` (prefs `launch.seconds`) remembers how long each game's
+  window took (`handOverAfterLaunch` now returns that Duration, nothing else
+  changed there); bar = 90 % at the expected time (own time, else median of
+  others, else 20 s / 6 s install), then creeps, never full. Games: 12 s shown,
   then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
   the game's window to the front when it appears (install pages: 20/30 s).
   `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the
