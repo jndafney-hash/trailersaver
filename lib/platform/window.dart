@@ -406,7 +406,12 @@ class AppWindow {
     if (!bigOnly) return fresh.firstOrNull;
     final screen = _screenArea();
     for (final w in fresh) {
-      if (screen > 0 && _windowArea(w.$1) >= screen * 0.4) return w;
+      // Big, and there for a moment (not a window that flashes by).
+      if (screen > 0 &&
+          _windowArea(w.$1) >= screen * 0.4 &&
+          now.difference(_firstSeen[w.$1]!) >= const Duration(milliseconds: 800)) {
+        return w;
+      }
     }
     for (final w in fresh) {
       if (smallAfter != null && now.difference(_firstSeen[w.$1]!) >= smallAfter) return w;
@@ -521,21 +526,115 @@ class AppWindow {
       );
       // On a separate desktop, closing TrailerSaver is what shows it.
       if (_separateDesktop) return took;
-      // Game in front first, then ours away: nothing else shows in between.
+      // The game goes in front; ours stays right behind it (not hidden), so
+      // if the game swaps windows (splash → real one) the launch screen
+      // shows in between, not Winhanced. Then make sure the game stays in
+      // front for a few seconds before closing.
       if (!hidden) await windowManager.setAlwaysOnTop(false);
-      _bringToFront(target.$1);
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      if (!hidden) await hide();
-      _bringToFront(target.$1);
-      // Give Windows a moment before our window is destroyed.
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      _bringToFront(target.$1);
+      await _keepInFront(target, bigOnly: bigOnly);
       return took;
     } catch (e) {
       AppLog.note('  Couldn\'t hand over the screen: $e');
       return null;
     } finally {
       await stop();
+    }
+  }
+
+  /// Keeps the launched program in front until it has stayed there for a
+  /// few seconds (at most [limit]): if another window (e.g. Winhanced) takes
+  /// the front, the game is brought back; if its window closes (a splash
+  /// screen), the next new big window becomes the one to keep in front.
+  static Future<void> _keepInFront(
+    (int, String) first, {
+    required bool bigOnly,
+    Duration limit = const Duration(seconds: 25),
+  }) async {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final isWindow = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsWindow');
+    final visible = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+      'IsWindowVisible',
+    );
+    final getForeground = user32.lookupFunction<IntPtr Function(), int Function()>(
+      'GetForegroundWindow',
+    );
+    final threadOf = user32
+        .lookupFunction<
+          Uint32 Function(IntPtr, Pointer<Uint32>),
+          int Function(int, Pointer<Uint32>)
+        >('GetWindowThreadProcessId');
+    final pidOut = calloc<Uint32>();
+    int pidOf(int hwnd) {
+      if (hwnd == 0) return 0;
+      pidOut.value = 0;
+      threadOf(hwnd, pidOut);
+      return pidOut.value;
+    }
+
+    final title = calloc<Uint16>(256).cast<Utf16>();
+    final getText = user32
+        .lookupFunction<
+          Int32 Function(IntPtr, Pointer<Utf16>, Int32),
+          int Function(int, Pointer<Utf16>, int)
+        >('GetWindowTextW');
+    String titleOf(int hwnd) {
+      if (hwnd == 0) return '(none)';
+      getText(hwnd, title, 255);
+      final t = title.toDartString();
+      return t.isEmpty ? '(untitled)' : t;
+    }
+
+    try {
+      var target = first.$1;
+      final start = DateTime.now();
+      const stable = Duration(seconds: 4);
+      DateTime? frontSince;
+      var pushes = 0;
+      var lastPush = DateTime(2000);
+      _bringToFront(target);
+      while (!_stopWaiting) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        final now = DateTime.now();
+        if (now.difference(start) > limit) {
+          AppLog.note('  Stopped keeping it in front after ${limit.inSeconds} s');
+          break;
+        }
+        if (isWindow(target) == 0 || visible(target) == 0) {
+          frontSince = null;
+          final next = _newWindow(bigOnly: bigOnly, smallAfter: const Duration(seconds: 8));
+          if (next == null || next.$1 == target) continue;
+          target = next.$1;
+          AppLog.note('  Its window changed to "${next.$2}"; putting that in front');
+          _bringToFront(target);
+          continue;
+        }
+        final front = getForeground();
+        if (front == target || pidOf(front) == pidOf(target)) {
+          frontSince ??= now;
+          if (now.difference(frontSince) >= stable) {
+            AppLog.note(
+              '  In front for ${stable.inSeconds} s'
+              '${pushes == 0 ? '' : ' (brought back $pushes time${pushes == 1 ? '' : 's'})'}; done',
+            );
+            break;
+          }
+          continue;
+        }
+        frontSince = null;
+        if (pushes < 15 && now.difference(lastPush) > const Duration(milliseconds: 800)) {
+          if (pushes < 3) {
+            AppLog.note('  "${titleOf(front)}" took the front; bringing the game back');
+          }
+          pushes++;
+          lastPush = now;
+          _bringToFront(target);
+        }
+      }
+    } catch (e) {
+      AppLog.note('  Couldn\'t keep it in front: $e');
+    } finally {
+      calloc.free(pidOut);
+      calloc.free(title);
     }
   }
 
