@@ -40,7 +40,17 @@ class SteamRating {
 class SteamDetails {
   final List<String> genres;
   final int? year;
-  const SteamDetails(this.genres, this.year);
+
+  /// First listed developer.
+  final String? developer;
+
+  /// Steam's one-paragraph blurb, as plain text.
+  final String? description;
+
+  /// Metacritic score (0-100), if Steam lists one.
+  final int? metacritic;
+
+  const SteamDetails(this.genres, this.year, {this.developer, this.description, this.metacritic});
 
   /// "Action, Adventure · 2019" (empty when nothing is known).
   String get label =>
@@ -60,15 +70,59 @@ class SteamDetails {
     final year = text is String
         ? int.tryParse(RegExp(r'(19|20)\d\d').firstMatch(text)?[0] ?? '')
         : null;
-    return SteamDetails(genres, year);
+    final devs = data['developers'];
+    final dev = devs is List && devs.isNotEmpty && devs.first is String
+        ? (devs.first as String).trim()
+        : null;
+    final blurb = data['short_description'];
+    final meta = data['metacritic'];
+    final score = meta is Map ? (meta['score'] as num?)?.toInt() : null;
+    return SteamDetails(
+      genres,
+      year,
+      developer: dev == null || dev.isEmpty ? null : dev,
+      description: blurb is String ? plainText(blurb) : null,
+      metacritic: score,
+    );
   }
 
-  Map<String, Object?> toJson() => {'g': genres, if (year != null) 'y': year};
+  /// Steam's blurbs can hold HTML tags and entities.
+  static String? plainText(String html) {
+    const entities = {
+      '&amp;': '&',
+      '&quot;': '"',
+      '&#39;': "'",
+      '&apos;': "'",
+      '&lt;': '<',
+      '&gt;': '>',
+      '&nbsp;': ' ',
+    };
+    var s = html.replaceAll(RegExp(r'<[^>]*>'), ' ');
+    entities.forEach((k, v) => s = s.replaceAll(k, v));
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return s.isEmpty ? null : s;
+  }
+
+  Map<String, Object?> toJson() => {
+    'g': genres,
+    'y': ?year,
+    'dev': ?developer,
+    'd': ?description,
+    'm': ?metacritic,
+  };
   static SteamDetails? fromCache(Object? v) => v is Map && v['g'] is List
-      ? SteamDetails([for (final g in v['g'] as List) '$g'], (v['y'] as num?)?.toInt())
+      ? SteamDetails(
+          [for (final g in v['g'] as List) '$g'],
+          (v['y'] as num?)?.toInt(),
+          developer: v['dev'] is String ? v['dev'] as String : null,
+          description: v['d'] is String ? v['d'] as String : null,
+          metacritic: (v['m'] as num?)?.toInt(),
+        )
       : null;
 
-  static String cacheKey(String appId) => 'details:$appId';
+  /// v2: with developer, blurb and Metacritic (older entries lack them, so
+  /// they are looked up again).
+  static String cacheKey(String appId) => 'details2:$appId';
 }
 
 /// Looks up (and caches for a week) Steam review summaries. Goes through

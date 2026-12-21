@@ -36,11 +36,20 @@ void main() {
             {'id': '9', 'description': 'Puzzle'},
           ],
           'release_date': {'coming_soon': false, 'date': '18 Apr, 2011'},
+          'developers': ['Valve'],
+          'short_description': 'The &quot;Perpetual Testing Initiative&quot; <b>is</b> back.',
+          'metacritic': {'score': 95, 'url': 'x'},
         },
       },
     })!;
     expect(d.label, 'Action, Adventure · 2011');
-    expect(SteamDetails.fromCache(d.toJson())!.label, d.label);
+    expect(d.developer, 'Valve');
+    expect(d.description, 'The "Perpetual Testing Initiative" is back.');
+    expect(d.metacritic, 95);
+    final again = SteamDetails.fromCache(d.toJson())!;
+    expect(again.label, d.label);
+    expect(again.description, d.description);
+    expect(again.metacritic, 95);
     expect(
       SteamDetails.fromAppDetails('1', {
         '1': {'success': false},

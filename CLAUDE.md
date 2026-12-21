@@ -163,7 +163,7 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   appreviews `query_summary`, cached 7 d; non-Steam games use the cached
   Steam title match, no extra search). Button hints show for the first 6 s.
   Also genres + release year (`SteamDetails`, saved by the trailer lookup's
-  appdetails answer as `details:<id>`, else fetched; cached 30 d).
+  appdetails answer as `details2:<id>`, else fetched; cached 30 d).
   HowLongToBeat has no public API: not added.
 - Shuffle: `RecentStore` (prefs `player.recent`, last 300 games, loaded in
   the background, never awaited) is kept across runs; picks avoid the last
@@ -183,8 +183,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   shows "N other windows open (M in all)" to check the theory.
 - Skip openings: if a trailer started part-way in fails, it is tried once
   more from the start before being skipped.
-- Pressing Ⓐ shows `_LaunchCard` ("Starting X…" + spinner) at once; the
-  trailer keeps playing until the game's window appears. Games: 12 s shown,
+- Pressing Ⓐ shows `_LaunchScreen` (build 63, user's request): full screen,
+  fades in over 0.6 s on a blurred still of the trailer (`Player.screenshot`,
+  ≤ 0.4 s); the trailer fades out (0.5 s) and is paused so the game loads
+  with the PC to itself. Shows kicker (LAUNCHING / GET IT), title, system,
+  genres · year, developer, Steam rating, Metacritic, Steam's short blurb
+  (`SteamDetails`, cache key `details2:`), progress bar and status. A failed
+  launch removes it and resumes the trailer. Window watching is unchanged.
+  (Before: `_LaunchCard` while the trailer kept playing.) Games: 12 s shown,
   then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
   the game's window to the front when it appears (install pages: 20/30 s).
   `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the

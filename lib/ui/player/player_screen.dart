@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
@@ -163,6 +164,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Shown while a launch is under way ("Starting Figment…").
   String? _launching;
   DateTime? _launchedAt;
+
+  /// The trailer's last picture, shown blurred behind the launch screen.
+  Uint8List? _launchStill;
+  static const _launchFade = Duration(milliseconds: 500);
   Timer? _launchSlowTimer;
 
   /// Steam rating of the game on screen, for the info card.
@@ -677,15 +682,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final game = entry.game;
     setState(() {
       _launching = switch (game.action) {
-        LaunchAction.play => 'Starting ${game.title}…',
-        LaunchAction.install => 'Opening the install page for ${game.title}…',
+        LaunchAction.play => 'Starting the game…',
+        LaunchAction.install => 'Opening the install page…',
         LaunchAction.openInWinhanced => 'Opening Winhanced…',
       };
       _launchedAt = DateTime.now();
     });
+    unawaited(_fadeToLaunchScreen());
     _launchSlowTimer = Timer(const Duration(seconds: 10), () {
       if (mounted && _launching != null) {
-        setState(() => _launching = '${_launching!}\nStill starting. Ⓑ closes TrailerSaver');
+        setState(() => _launching = '${_launching!}  Still starting · Ⓑ closes TrailerSaver');
       }
     });
     AppLog.note('Launching ${entry.game.title}: ${entry.game.launch}');
@@ -703,10 +709,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (!mounted) return;
     switch (result) {
       case Ok():
-        // The trailer keeps playing until the launched window (game,
-        // install page) appears; then it stops and that window takes over.
-        // Games can take a while to open their window (Steam starting,
-        // shaders...); store pages are quicker.
+        // The launch screen stays until the launched window (game,
+        // install page) appears; then that window takes over. Games can
+        // take a while to open their window (Steam starting, shaders...);
+        // store pages are quicker.
         await AppWindow.handOverAfterLaunch(
           beforeHide: _player.pause,
           wait: Duration(seconds: game.action == LaunchAction.play ? 120 : 30),
@@ -716,13 +722,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
       case Err(:final failure):
         _leaving = false;
         _launchSlowTimer?.cancel();
-        setState(() => _launching = null);
-        setState(() => _notice = failure.message);
+        setState(() {
+          _launching = null;
+          _launchStill = null;
+          _notice = failure.message;
+        });
         Timer(const Duration(seconds: 5), () {
           if (mounted) setState(() => _notice = null);
         });
         await _player.play();
+        _goLight();
     }
+  }
+
+  /// Ⓐ pressed: keep the trailer's last picture for the background, fade
+  /// the trailer (and its sound) out under the launch screen, then pause
+  /// it so the game gets the computer to itself.
+  Future<void> _fadeToLaunchScreen() async {
+    try {
+      final still = await _player.screenshot().timeout(
+        const Duration(milliseconds: 400),
+        onTimeout: () => null,
+      );
+      if (mounted && _launching != null && still != null) setState(() => _launchStill = still);
+    } catch (_) {}
+    if (!mounted || _launching == null) return;
+    _goDark(_launchFade);
+    await Future<void>.delayed(_launchFade);
+    if (mounted && _launching != null) await _player.pause();
   }
 
   void _exit(String why) {
@@ -932,8 +959,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     rating: _rating,
                     details: _details,
                   ),
-                if (_launching != null) _LaunchCard(text: _launching!),
-                if (_current != null)
+                if (_launching != null && _current != null)
+                  _LaunchScreen(
+                    game: _current!.game,
+                    status: _launching!,
+                    rating: _rating,
+                    details: _details,
+                    still: _launchStill,
+                  ),
+                if (_current != null && _launching == null)
                   _CornerTags(
                     game: _current!.game,
                     favorite: widget.favorites.contains(_current!.game.key),
@@ -1153,35 +1187,147 @@ class _TitleOverlay extends StatelessWidget {
   }
 }
 
-/// Shown the moment Ⓐ is pressed, until the game or install page appears.
-class _LaunchCard extends StatelessWidget {
-  final String text;
-  const _LaunchCard({required this.text});
+/// Shown the moment Ⓐ is pressed, until the game or install page appears:
+/// the trailer fades out behind it, and the game's details fill the wait.
+class _LaunchScreen extends StatelessWidget {
+  final Game game;
+  final String status;
+  final SteamRating? rating;
+  final SteamDetails? details;
+  final Uint8List? still;
+  const _LaunchScreen({
+    required this.game,
+    required this.status,
+    this.rating,
+    this.details,
+    this.still,
+  });
 
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    return Positioned(
-      left: 40,
-      bottom: 40,
+    final details = this.details;
+    final rating = this.rating;
+    final kicker = switch (game.action) {
+      LaunchAction.play => 'LAUNCHING',
+      LaunchAction.install => 'GET IT',
+      LaunchAction.openInWinhanced => 'OPENING',
+    };
+    Widget chip(String text, {IconData? icon, bool strong = false}) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: strong ? accent.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.08),
+        border: Border.all(color: strong ? accent : Colors.white24),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, color: Colors.white70, size: 16),
+            const SizedBox(width: 6),
+          ],
+          Text(text, style: const TextStyle(color: Colors.white, fontSize: 15)),
+        ],
+      ),
+    );
+    final description = details?.description;
+    return Positioned.fill(
       child: IgnorePointer(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.75),
-            border: Border.all(color: accent, width: 2),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 600),
+          curve: Curves.easeOut,
+          builder: (context, t, child) => Opacity(opacity: t, child: child),
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 3, color: accent),
+              const ColoredBox(color: Colors.black),
+              if (still != null)
+                ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Image.memory(still!, fit: BoxFit.cover, gaplessPlayback: true),
+                ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.black.withValues(alpha: 0.88),
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(width: 14),
-              Text(text, style: const TextStyle(color: Colors.white, fontSize: 20, height: 1.4)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(80, 48, 80, 64),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kicker,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 16,
+                        letterSpacing: 4,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      game.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 48,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        chip(game.systemLabel, strong: true),
+                        if (details != null && details.label.isNotEmpty) chip(details.label),
+                        if (details?.developer != null)
+                          chip(details!.developer!, icon: Icons.business_outlined),
+                        if (rating != null) chip(rating.label, icon: Icons.thumb_up_alt_outlined),
+                        if (details?.metacritic != null)
+                          chip('Metacritic ${details!.metacritic}', icon: Icons.star_outline),
+                      ],
+                    ),
+                    if (description != null) ...[
+                      const SizedBox(height: 20),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 780),
+                        child: Text(
+                          description,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70, fontSize: 18, height: 1.45),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 36),
+                    SizedBox(
+                      width: 420,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          minHeight: 4,
+                          color: accent,
+                          backgroundColor: Colors.white12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(status, style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
