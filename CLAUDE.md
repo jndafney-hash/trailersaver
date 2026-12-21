@@ -189,37 +189,29 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   with the PC to itself. Shows kicker (LAUNCHING / GET IT), title, system,
   genres · year, developer, Steam rating, Metacritic, Steam's short blurb
   (`SteamDetails`, cache key `details2:`), progress bar and status. A failed
-  launch removes it and resumes the trailer.
+  launch removes it and resumes the trailer. Window watching is unchanged.
   (Before: `_LaunchCard` while the trailer kept playing.)
-- Build 65: the launch screen stays until the game's window appears (no
-  stepping aside at `visibleWait`, which showed Winhanced's home in
-  between), as long as other windows can be listed at all (`canWatch` =
-  windows seen before launching); otherwise the old step-aside fallback
-  (hide at 12 s / install 20 s, keep watching to 120 s / 30 s; on a separate
-  screensaver desktop close instead). Games (`bigOnly`): a new window counts
-  if ≥ 40 % of the screen and seen ≥ 0.8 s, or any new window after it has
-  stayed 8 s (launchers). The bar: `LaunchTimes` (prefs `launch.seconds`)
-  remembers each game's time; bar = 90 % at the expected time (own time,
-  else median, else 20 s / 6 s install), then creeps.
-- Build 66 (user saw: launch screen, then Winhanced 5-10 s, game flashes,
-  sometimes back to Winhanced with the game behind): after the window is
-  found, ours is NOT hidden; it drops always-on-top and stays right behind
-  the game as a backdrop. `_keepInFront` (≤ 25 s) re-fronts the game when
-  another window takes the front (≤ 15 pushes, logged), follows it to its
-  next big window if the first closes (splash → real), and ends once the
-  game has been in front 4 s. Then the app quits.
-- `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the
-  open windows when none appears (to diagnose). After 10 s the launch screen
-  adds "Ⓑ closes TrailerSaver"; a stop press (> 1.5 s after Ⓐ) calls
-  `AppWindow.stopWaiting()`.
+- Builds 65 (launch screen stays until the game window appears, bar learns
+  launch times) and 66 (TrailerSaver stays behind the game and re-fronts it
+  for 25 s) were reverted at the user's request: build 64 launched games
+  most reliably. Known in 64: Winhanced's home shows ~5-10 s between the
+  launch screen and the game. Any retry: one small change at a time, and
+  get the playback log ("Launching…" lines) first. Games: 12 s shown,
+  then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
+  the game's window to the front when it appears (install pages: 20/30 s).
+  `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the
+  open windows when none appears (to diagnose). After 10 s it adds "Ⓑ closes TrailerSaver";
+  a stop press (> 1.5 s after Ⓐ) calls `AppWindow.stopWaiting()`.
 - **Input bindings live only in `services/player_input.dart`** (keyboard
   and controller → `PlayerCommand`). Controller events come from the
   `gamepads` plugin via `platform/controller.dart`.
 - **Launch:** Enter, controller A, mouse click. Launching fires the
-  LaunchTarget behind the launch screen, then exits the app once the
-  launched window is in front (`AppWindow.noteWindowsBeforeLaunch` /
-  `handOverAfterLaunch`, see above): else in Xbox mode Winhanced's home
-  screen covers the game or e.g. Steam's install dialog.
+  LaunchTarget while the trailer keeps playing (user wants as much trailer as
+  possible), then exits the app. On Windows it first waits (≤ 8 s) for a new
+  window (`AppWindow.noteWindowsBeforeLaunch` / `handOverAfterLaunch`, called
+  by the player with `beforeHide: pause`), then stops the trailer, hides ours
+  and brings that one to the front: else in Xbox mode Winhanced's home screen
+  covers e.g. Steam's install dialog.
 - **Browse:** right/left arrow, D-pad, left stick (clear push), bumpers → next/previous. The player
   keeps a history (50) so "previous" really goes back.
 - **Show games** (`Settings.showGames`, `ShowGames` all/installed/notInstalled,
