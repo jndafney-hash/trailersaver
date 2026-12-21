@@ -189,8 +189,17 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   with the PC to itself. Shows kicker (LAUNCHING / GET IT), title, system,
   genres · year, developer, Steam rating, Metacritic, Steam's short blurb
   (`SteamDetails`, cache key `details2:`), progress bar and status. A failed
-  launch removes it and resumes the trailer. Window watching is unchanged.
-  (Before: `_LaunchCard` while the trailer kept playing.) Games: 12 s shown,
+  launch removes it and resumes the trailer.
+  (Before: `_LaunchCard` while the trailer kept playing.)
+- Build 65: the launch screen stays until the game's window appears (no
+  stepping aside at `visibleWait`, which showed Winhanced's home in
+  between), as long as other windows can be listed at all (`canWatch` =
+  windows seen before launching); otherwise the old step-aside fallback.
+  Games (`bigOnly`): a new window counts if ≥ 40 % of the screen, or any
+  new window after it has stayed 8 s (launchers). Handover order: game to
+  front, then ours hidden. The bar is real-ish: `LaunchTimes` (prefs
+  `launch.seconds`) remembers each game's time; bar = 90 % at the expected
+  time (own time, else median, else 20 s / 6 s install), then creeps. Games: 12 s shown,
   then TrailerSaver hides and keeps watching unseen up to 120 s, bringing
   the game's window to the front when it appears (install pages: 20/30 s).
   `AllowSetForegroundWindow(ASFW_ANY)` before launching. The log lists the

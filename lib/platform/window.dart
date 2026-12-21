@@ -389,23 +389,68 @@ class AppWindow {
     } catch (_) {}
   }
 
-  static (int, String)? _newWindow() =>
-      _otherWindows().where((w) => !_windowsBefore.contains(w.$1)).firstOrNull;
+  /// New windows seen since the launch, with when each was first seen.
+  static final Map<int, DateTime> _firstSeen = {};
 
-  /// After a launch, before quitting: waits for a new window (the game,
-  /// Steam's install dialog, a store page) while the trailer keeps playing,
-  /// then hides ours and puts that one in front. Otherwise Windows hands the
-  /// screen to whatever was behind TrailerSaver (in Xbox mode: Winhanced).
+  /// The launched program's window, once there is one. With [bigOnly]
+  /// (starting a game) a small new window (Steam's "preparing to launch",
+  /// a notification) only counts once it has stayed [smallAfter]: it may be
+  /// a launcher the user has to click through.
+  static (int, String)? _newWindow({bool bigOnly = false, Duration? smallAfter}) {
+    final now = DateTime.now();
+    final fresh = _otherWindows().where((w) => !_windowsBefore.contains(w.$1)).toList();
+    _firstSeen.removeWhere((h, _) => !fresh.any((w) => w.$1 == h));
+    for (final w in fresh) {
+      _firstSeen.putIfAbsent(w.$1, () => now);
+    }
+    if (!bigOnly) return fresh.firstOrNull;
+    final screen = _screenArea();
+    for (final w in fresh) {
+      if (screen > 0 && _windowArea(w.$1) >= screen * 0.4) return w;
+    }
+    for (final w in fresh) {
+      if (smallAfter != null && now.difference(_firstSeen[w.$1]!) >= smallAfter) return w;
+    }
+    return null;
+  }
+
+  static int _screenArea() {
+    final metrics = DynamicLibrary.open('user32.dll')
+        .lookupFunction<Int32 Function(Int32), int Function(int)>('GetSystemMetrics');
+    const cxScreen = 0, cyScreen = 1;
+    return metrics(cxScreen) * metrics(cyScreen);
+  }
+
+  static int _windowArea(int hwnd) {
+    final rectOf = DynamicLibrary.open('user32.dll')
+        .lookupFunction<Int32 Function(IntPtr, Pointer<Int32>), int Function(int, Pointer<Int32>)>(
+          'GetWindowRect',
+        );
+    final r = calloc<Int32>(4);
+    try {
+      if (rectOf(hwnd, r) == 0) return 0;
+      return (r[2] - r[0]).abs() * (r[3] - r[1]).abs();
+    } finally {
+      calloc.free(r);
+    }
+  }
+
+  /// After a launch, before quitting: keeps TrailerSaver (its launch screen)
+  /// up until the launched program's window appears, then puts that window
+  /// in front and gets out of the way, so nothing else (e.g. Winhanced's
+  /// home screen) shows in between. Gives up after [wait].
   ///
-  /// If nothing shows within [visibleWait], TrailerSaver hides anyway (some
-  /// games only appear once nothing covers the screen) and keeps watching,
-  /// unseen, until [wait]: the game's window is then brought to the front.
-  static Future<void> handOverAfterLaunch({
+  /// [bigOnly]: starting a game (see [_newWindow]). If windows can't be
+  /// listed at all on this PC, falls back to stepping aside after
+  /// [visibleWait] (hiding, or closing on a separate screensaver desktop).
+  /// Returns how long the window took, or null if none was seen.
+  static Future<Duration?> handOverAfterLaunch({
     Duration wait = const Duration(seconds: 8),
     Duration? visibleWait,
+    bool bigOnly = false,
     Future<void> Function()? beforeHide,
   }) async {
-    if (_handedOver) return;
+    if (_handedOver) return null;
     _handedOver = true;
     _stopWaiting = false;
     var stopped = false;
@@ -424,25 +469,33 @@ class AppWindow {
     }
 
     try {
-      if (!Platform.isWindows) return;
+      if (!Platform.isWindows) return null;
       final start = DateTime.now();
       final shownUntil = start.add(visibleWait ?? wait);
       final until = start.add(wait);
+      // Can we see other windows at all? (A normal PC always has some.)
+      final canWatch = _windowsBefore.isNotEmpty;
+      AppLog.note(
+        canWatch
+            ? '  Waiting for its window behind the launch screen'
+            : '  Can\'t see other windows: stepping aside after ${shownUntil.difference(start).inSeconds} s',
+      );
+      _firstSeen.clear();
       var hidden = false;
       var lastReport = start;
       (int, String)? target;
       while (!_stopWaiting) {
-        target = _newWindow();
+        target = _newWindow(bigOnly: bigOnly, smallAfter: const Duration(seconds: 8));
         if (target != null) break;
         final now = DateTime.now();
         if (!now.isBefore(until)) break;
-        if (_separateDesktop && !now.isBefore(shownUntil)) {
+        if (!canWatch && _separateDesktop && !now.isBefore(shownUntil)) {
           // Hiding wouldn't uncover the user's desktop: only closing does.
           _logWindows('  No game window after ${now.difference(start).inSeconds} s');
           AppLog.note('  Closing so the normal desktop (and the game) comes back');
-          return;
+          return null;
         }
-        if (!hidden && !now.isBefore(shownUntil)) {
+        if (!canWatch && !hidden && !now.isBefore(shownUntil)) {
           _logWindows('  No game window after ${now.difference(start).inSeconds} s');
           AppLog.note('  Hiding TrailerSaver and still watching for it');
           await hide();
@@ -459,21 +512,28 @@ class AppWindow {
         } else {
           _logWindows('  No new window appeared in ${wait.inSeconds} s; closing');
         }
-        return;
+        return null;
       }
+      final took = DateTime.now().difference(start);
       AppLog.note(
-        '  New window after ${DateTime.now().difference(start).inSeconds} s: '
+        '  New window after ${took.inSeconds} s: '
         '"${target.$2}"; ${_separateDesktop ? 'closing so it shows' : 'putting it in front'}',
       );
       // On a separate desktop, closing TrailerSaver is what shows it.
-      if (_separateDesktop) return;
+      if (_separateDesktop) return took;
+      // Game in front first, then ours away: nothing else shows in between.
+      if (!hidden) await windowManager.setAlwaysOnTop(false);
+      _bringToFront(target.$1);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
       if (!hidden) await hide();
       _bringToFront(target.$1);
       // Give Windows a moment before our window is destroyed.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       _bringToFront(target.$1);
+      return took;
     } catch (e) {
       AppLog.note('  Couldn\'t hand over the screen: $e');
+      return null;
     } finally {
       await stop();
     }

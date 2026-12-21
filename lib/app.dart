@@ -35,6 +35,7 @@ import 'services/offline_store.dart';
 import 'services/offline_sync.dart';
 import 'services/player_input.dart';
 import 'services/recent_store.dart';
+import 'services/launch_times.dart';
 import 'services/settings_store.dart';
 import 'services/updates.dart';
 import 'sources/esde/esde_library_source.dart';
@@ -327,6 +328,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
 
   /// Recently played games, loaded in the background (never waited for).
   final _recent = RecentStore()..load();
+  final _launchTimes = LaunchTimes()..load();
   final _scrolled = ValueNotifier<int>(0);
 
   Future<void> _start(Settings settings) async {
@@ -505,6 +507,7 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
               rating: _ratingFor,
               details: _detailsFor,
               recent: _recent,
+              launchTimes: widget.extraCopy ? null : _launchTimes,
               onShowGamesChanged: (mode) {
                 final s = (_settings ?? settings).copyWith(showGames: mode.name);
                 _settings = s;
