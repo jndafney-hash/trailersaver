@@ -3,7 +3,12 @@ name: Build
 on:
   push:
     branches: [main]
+    # Claude's status notes for Calm Tasks don't make a build.
+    paths-ignore:
+      - '.calm/**'
   pull_request:
+    paths-ignore:
+      - '.calm/**'
   workflow_dispatch:
 
 permissions:

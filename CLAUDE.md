@@ -370,3 +370,22 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   150): game, saved file / streamed HLS|DASH|MP4|WebM, reason, last mpv
   complaint (the messages every trailer prints are filtered out). Settings →
   Troubleshooting → "Trailers that didn't play".
+
+## Calm Tasks status note (`.calm/status.json`)
+
+The user's Calm Tasks app (Settings › Vibe code projects) follows this
+repo and reads `.calm/status.json` on the default branch, the newest CI
+run's branch and the branches pushed last. It turns the project yellow
+("Waiting on me") while a question is open. Keep it current:
+
+- Asking the user something you need answered before going on: write
+  `{"state": "question", "question": "<one short line>", "session":
+  "<this session's https://claude.ai/code/… link>", "updated": "<UTC ISO
+  time>"}`, commit only that file and push it to your working branch.
+- Starting work on a request: `"state": "working"` (same fields, no
+  question). Answer received or work shipped: `"state": "idle"`.
+- Commit `.calm/status.json` on its own (CI ignores `.calm/**`, so it
+  doesn't make a build or shift build numbers). Only the fields above:
+  no secrets, emails or other personal data (the repo is public).
+- Builds to test and failed builds come from GitHub releases and CI by
+  themselves; don't write them here.
