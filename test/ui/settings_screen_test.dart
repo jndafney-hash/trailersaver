@@ -94,41 +94,34 @@ void main() {
     expect(find.text('Play trailers'), findsWidgets);
     expect(find.text('Update available (build 9)'), findsOneWidget);
 
-    // Controller: the home screen is a grid of big tiles. Right twice = Library
-    // (after Play and the update), Ⓐ opens it, Ⓑ goes back.
+    // Controller: the home screen is a grid of big tiles. Right twice = Games
+    // (after Play and the update), Ⓐ opens it; its first tile is Library.
     await press(MenuCommand.right, 2);
+    await press(MenuCommand.activate);
+    expect(find.text('Saved trailers'), findsOneWidget);
     await press(MenuCommand.activate);
     expect(find.text('Using your Winhanced library'), findsOneWidget);
     await press(MenuCommand.back);
     expect(find.text('Using your Winhanced library'), findsNothing);
+    await press(MenuCommand.back);
 
-    // Down and right all the way: the last tile is reachable and on screen.
+    // Down and right all the way: the last tiles are reachable and on screen.
     await press(MenuCommand.down, 10);
     await press(MenuCommand.right, 10);
-    expect(find.text('Updates').hitTestable(), findsOneWidget);
+    expect(find.text('Help & updates').hitTestable(), findsOneWidget);
     await press(MenuCommand.up, 10);
     await press(MenuCommand.left, 10);
 
-    // Touch: open Systems.
+    // Touch: Games → Systems.
+    await tap('Games');
     await tap('Systems');
     expect(find.text('Steam'), findsOneWidget);
     expect(find.text('1,838 games'), findsOneWidget);
     expect(find.text('342 games · Remote Play'), findsOneWidget);
     await press(MenuCommand.back);
 
-    // Appearance: ▶ on "Accent color" changes it; Ⓐ on "Mode" lists the choices.
-    await tap('Appearance');
-    await press(MenuCommand.down);
-    await press(MenuCommand.right);
-    expect(changed?.accentColor, AccentColor.values[1].name);
-    await press(MenuCommand.up);
-    await press(MenuCommand.activate);
-    await tap('Light');
-    expect(changed?.appearanceMode, 'light');
-    await press(MenuCommand.back);
-
-    // Offline mode.
-    await tap('Offline mode');
+    // Games → Saved trailers (offline settings).
+    await tap('Saved trailers');
     expect(find.text('No trailers saved on this PC'), findsOneWidget);
     await tap('Save trailers');
     await tap('All games');
@@ -136,20 +129,44 @@ void main() {
     expect(find.text('Storage limit'), findsOneWidget);
     await press(MenuCommand.back);
 
-    // Screens: monitors.
-    await tap('Screens');
-    expect(find.text('Monitor 1 (main) · 2560 × 1440'), findsOneWidget);
-    await tap('Monitor 2 · 1920 × 1080');
-    expect(screens?.monitors, ['D1', 'D2']);
-    await press(MenuCommand.back);
+    // Games → the Offline mode switch turns it off, and back on to the same choice.
+    await tap('Offline mode');
+    expect(offline?.offlineMode, 'off');
+    await tap('Offline mode');
+    expect(offline?.offlineMode, 'all');
 
     // Typing with the on-screen keyboard: Ⓐ on "q", then ☰ = Done.
-    await tap('Steam account (optional)');
+    await tap('Steam account');
     await press(MenuCommand.activate);
     expect(find.text('Shift'), findsOneWidget);
     await press(MenuCommand.activate);
     await press(MenuCommand.start);
     expect(find.text('Shift'), findsNothing);
+    await press(MenuCommand.back);
+    await press(MenuCommand.back);
+
+    // Look & screens: ▶ on "Accent color" changes it; Ⓐ on "Mode" lists the
+    // choices; the monitors are on the same page.
+    await tap('Look & screens');
+    await press(MenuCommand.down);
+    await press(MenuCommand.right);
+    expect(changed?.accentColor, AccentColor.values[1].name);
+    await press(MenuCommand.up);
+    await press(MenuCommand.activate);
+    await tap('Light');
+    expect(changed?.appearanceMode, 'light');
+    expect(find.text('Monitor 1 (main) · 2560 × 1440'), findsOneWidget);
+    await tap('Monitor 2 · 1920 × 1080');
+    expect(screens?.monitors, ['D1', 'D2']);
+    await press(MenuCommand.back);
+
+    // Trailers and Power open.
+    await tap('Trailers');
+    expect(find.text('Play trailer sound'), findsOneWidget);
+    expect(find.text('Fill the screen'), findsOneWidget);
+    await press(MenuCommand.back);
+    await tap('Power');
+    expect(find.text('Stop trailers after'), findsOneWidget);
     await press(MenuCommand.back);
 
     // ☰ starts the trailers, with what was typed.

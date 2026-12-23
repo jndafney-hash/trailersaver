@@ -143,6 +143,20 @@ MenuPage offlinePage({
   );
 }
 
+/// Games marked "Don't play" or whose trailer was deleted (Settings →
+/// Games → Hidden games): Ⓐ on one brings it back.
+MenuPage hiddenGamesPage({required MenuShellController shell, required OfflineSync sync}) =>
+    _gamesPage(
+      shell,
+      sync,
+      Listenable.merge([sync, sync.store, sync.hidden, sync.favorites]),
+      'Hidden games',
+      _isHidden,
+      empty:
+          'No hidden games. Choose "Don\'t play" on a game (here or during its trailer) to '
+          'keep it out of the shuffle.',
+    );
+
 bool _isHidden(OfflineItem i) => i.hidden || i.state == OfflineItemState.deleted;
 
 String _summary(OfflineSync sync) {

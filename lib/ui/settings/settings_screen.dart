@@ -124,6 +124,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   late AccentColor _accent = AccentColor.byName(widget.initial.accentColor);
   late AppearanceMode _mode = AppearanceMode.byName(widget.initial.appearanceMode);
   late OfflineMode _offlineMode = OfflineMode.byName(widget.initial.offlineMode);
+
+  /// What the Offline mode switch turns back on (the last choice, else all).
+  late OfflineMode _offlineOnMode = _offlineMode == OfflineMode.off
+      ? OfflineMode.all
+      : _offlineMode;
   late bool _offlineHd = widget.initial.offlineHd;
   late int _offlineLimitGb = widget.initial.offlineLimitGb;
   late List<String> _monitors = [...widget.initial.monitors];
@@ -254,6 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   void _setOffline({OfflineMode? mode, bool? hd, int? limitGb}) {
     _offlineMode = mode ?? _offlineMode;
+    if (_offlineMode != OfflineMode.off) _offlineOnMode = _offlineMode;
     _offlineHd = hd ?? _offlineHd;
     _offlineLimitGb = limitGb ?? _offlineLimitGb;
     widget.onOfflineChanged(_current);
@@ -466,6 +472,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     IconData? icon,
     Color? iconColor,
     Color? Function(T)? colorOf,
+    int cells = 0,
   }) {
     final at = options.indexOf(current);
     return MenuItem(
@@ -473,6 +480,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       detail: detail,
       icon: icon,
       iconColor: iconColor,
+      cells: cells,
       value: at < 0 ? label(current) : label(options[at]),
       onAdjust: (step) {
         final i = at < 0 ? 0 : (at + step) % options.length;
@@ -512,12 +520,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     void Function(bool) set, {
     String detail = '',
     IconData? icon,
+    Color? iconColor,
     bool enabled = true,
     int cells = 0,
   }) => MenuItem(
     title,
     detail: detail,
     icon: icon,
+    iconColor: iconColor,
     cells: cells,
     toggle: on,
     enabled: enabled,
@@ -574,7 +584,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           update != null &&
           widget.updates.state == UpdateState.available &&
           widget.updates.supported;
-      final favorites = widget.favorites.items.length;
       return [
         MenuItem(
           'Play trailers',
@@ -594,83 +603,27 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             onSelect: widget.onInstallUpdate,
           ),
         _section(
-          'Library',
-          Icons.video_library_rounded,
+          'Games',
+          Icons.sports_esports_rounded,
           [
             _android
-                ? (_esdeFound ? 'ES-DE' : 'ES-DE not found yet')
+                ? (_esdeFound ? 'ES-DE' : 'ES-DE not found')
                 : widget.winhancedFound
                 ? 'Winhanced'
                 : 'Winhanced not found',
-            'Show: ${_showGames.label}',
+            _showGames.label,
+            if (_offlineMode != OfflineMode.off) 'offline on',
           ].join(' · '),
-          _libraryPage,
+          _gamesPage,
           color: Colors.blue,
         ),
         _section(
-          'Systems',
-          Icons.sports_esports_rounded,
-          _disabledStores.isEmpty ? 'All on' : '${_disabledStores.length} turned off',
-          _systemsPage,
-          color: Colors.purpleAccent,
-        ),
-        _section(
-          'Favorites',
-          Icons.star_rounded,
-          '${favorites == 0 ? 'None yet' : '$favorites starred'}'
-              '${_favoritesOnly ? ' · Favorites only' : ''}',
-          _favoritesPage,
-          color: Colors.amber,
-        ),
-        _section(
-          'Offline mode',
-          Icons.download_for_offline_rounded,
-          '${_offlineMode.label} · ${widget.offlineSync.store.count} saved',
-          _offlinePage,
-          color: Colors.teal,
-        ),
-        _section(
-          widget.winhancedFound ? 'Steam account (optional)' : 'Steam account',
-          Icons.person_rounded,
-          _current.hasSteamAccount ? 'Entered' : 'Not entered',
-          _steamPage,
-          color: Colors.lightBlue,
-        ),
-        _section(
-          'Appearance',
-          Icons.palette_rounded,
-          '${_mode.label} · ${_accent.label}',
-          _appearancePage,
-          color: Colors.pinkAccent,
-        ),
-        _section(
-          'Screens',
-          Icons.monitor_rounded,
-          '${_fillScreen ? 'Fill the screen' : 'Whole picture'} · '
-              'skip openings: ${_skipIntro == 0 ? 'off' : '$_skipIntro s'}',
-          _screensPage,
-          color: Colors.cyan,
-        ),
-        _section(
-          'Sound',
-          Icons.volume_up_rounded,
-          _soundOn ? 'On · ${_volume.round()}%' : 'Off',
-          _soundPage,
+          'Trailers',
+          Icons.movie_rounded,
+          '${_soundOn ? 'Sound ${_volume.round()}%' : 'Sound off'} · '
+              '${_fillScreen ? 'fill screen' : 'whole picture'}',
+          _trailersPage,
           color: Colors.orange,
-        ),
-        _section(
-          'Play time',
-          Icons.timer_rounded,
-          _playMinutes == 0 ? 'No limit' : 'Stops after $_playMinutes min',
-          _playTimePage,
-          color: Colors.lime,
-        ),
-        _section(
-          'Battery saver',
-          Icons.battery_saver_rounded,
-          _batteryLabel(_batterySaver),
-          _batteryPage,
-          color: Colors.green,
         ),
         if (_android)
           _section(
@@ -682,19 +635,33 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           ),
         if (WindowsScreensaver.isSupported)
           _section(
-            'Windows screensaver',
+            'Screensaver',
             Icons.bedtime_rounded,
-            '${_idleWatcher ? 'Idle timer on' : 'Idle timer off'} · '
-                'starts after $_screensaverMinutes min',
+            _idleWatcher ? 'Starts after $_screensaverMinutes min' : 'Idle timer off',
             _windowsScreensaverPage,
             color: Colors.indigoAccent,
           ),
         _section(
-          'Troubleshooting',
-          Icons.build_rounded,
-          'Playback log, trailers that didn\'t play, refresh trailers',
-          _troubleshootingPage,
-          color: Colors.redAccent,
+          'Look & screens',
+          Icons.palette_rounded,
+          '${_mode.label} · ${_accent.label}',
+          _lookPage,
+          color: Colors.pinkAccent,
+        ),
+        _section(
+          'Power',
+          Icons.battery_saver_rounded,
+          'Saver: ${_batteryLabel(_batterySaver).toLowerCase()}'
+              '${_playMinutes == 0 ? '' : ' · stops after $_playMinutes min'}',
+          _powerPage,
+          color: Colors.green,
+        ),
+        _section(
+          'Help & updates',
+          Icons.help_rounded,
+          AppVersion.label,
+          _helpPage,
+          color: Colors.lightGreen,
         ),
         if (!_android)
           MenuItem(
@@ -705,16 +672,127 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             cells: 1,
             onSelect: _askClose,
           ),
-        _section(
-          'Updates',
-          Icons.system_update_alt_rounded,
-          AppVersion.label,
-          _updatesPage,
-          color: Colors.lightGreen,
-        ),
       ];
     },
   );
+
+  /// What plays: where games come from, which ones, and offline mode
+  /// (user: library and offline belong together, offline as a switch).
+  MenuPage _gamesPage() {
+    final sync = widget.offlineSync;
+    return MenuPage(
+      title: 'Games',
+      listenable: Listenable.merge([sync, sync.store, sync.hidden, widget.favorites]),
+      text: () =>
+          'What plays: where your games come from, which ones, and saving trailers '
+          'to play without internet.',
+      items: () {
+        final favorites = widget.favorites.items.length;
+        final hidden = sync.hidden.items.length;
+        final offline = _offlineMode != OfflineMode.off;
+        return [
+          _section(
+            'Library',
+            Icons.video_library_rounded,
+            _android
+                ? (_esdeFound ? 'ES-DE found' : 'ES-DE not found yet')
+                : widget.winhancedFound
+                ? 'Winhanced found'
+                : 'Winhanced not found',
+            _libraryPage,
+            color: Colors.blue,
+          ),
+          _choice(
+            'Show games',
+            ShowGames.values,
+            _showGames,
+            (g) => g.label,
+            (g) => _showGames = g,
+            icon: Icons.filter_list_rounded,
+            iconColor: Colors.lightBlue,
+            cells: 1,
+          ),
+          _section(
+            'Systems',
+            Icons.grid_view_rounded,
+            _disabledStores.isEmpty ? 'All on' : '${_disabledStores.length} turned off',
+            _systemsPage,
+            color: Colors.purpleAccent,
+          ),
+          _section(
+            'Favorites',
+            Icons.star_rounded,
+            '${favorites == 0 ? 'None yet' : '$favorites starred'}'
+                '${_favoritesOnly ? ' · only these' : ''}',
+            _favoritesPage,
+            color: Colors.amber,
+          ),
+          MenuItem(
+            'Hidden games',
+            detail: hidden == 0 ? 'None' : '$hidden not played',
+            icon: Icons.visibility_off_rounded,
+            iconColor: Colors.orange,
+            cells: 1,
+            onSelect: () => _shell.push(hiddenGamesPage(shell: _shell, sync: sync)),
+          ),
+          _section(
+            'Steam account',
+            Icons.person_rounded,
+            '${widget.winhancedFound ? 'Optional · ' : ''}'
+                '${_current.hasSteamAccount ? 'entered' : 'not entered'}',
+            _steamPage,
+            color: Colors.lightBlue,
+          ),
+          _toggle(
+            'Offline mode',
+            offline,
+            (v) => _setOffline(mode: v ? _offlineOnMode : OfflineMode.off),
+            detail: offline ? '${_n(sync.store.count)} saved' : 'Streams only',
+            icon: Icons.download_for_offline_rounded,
+            iconColor: Colors.teal,
+            cells: 1,
+          ),
+          _section(
+            'Saved trailers',
+            Icons.sd_storage_rounded,
+            offline
+                ? '${_offlineMode.label} · ${_offlineHd ? 'HD' : 'smaller'}'
+                : '${_n(sync.store.count)} on this device',
+            _offlinePage,
+            color: Colors.teal,
+          ),
+        ];
+      },
+    );
+  }
+
+  /// How trailers play.
+  MenuPage _trailersPage() {
+    final sound = _soundPage(), picture = _screensPage(monitors: false);
+    return MenuPage(title: 'Trailers', items: () => [...sound.items(), ...picture.items()]);
+  }
+
+  MenuPage _lookPage() {
+    final look = _appearancePage(), screens = _screensPage(picture: false);
+    return MenuPage(title: 'Look & screens', items: () => [...look.items(), ...screens.items()]);
+  }
+
+  MenuPage _powerPage() {
+    final battery = _batteryPage(), time = _playTimePage();
+    return MenuPage(title: 'Power', items: () => [...battery.items(), ...time.items()]);
+  }
+
+  MenuPage _helpPage() {
+    final updates = _updatesPage(), help = _troubleshootingPage();
+    return MenuPage(
+      title: 'Help & updates',
+      listenable: widget.updates,
+      text: () =>
+          'Updates, and what TrailerSaver did lately: which trailers it tried, whether they '
+          'played, and why any were skipped. Copy the log to send it along with a problem.',
+      items: () => [...updates.items(), ...help.items()],
+    );
+  }
 
   MenuPage _libraryPage() => MenuPage(
     title: 'Library',
@@ -879,7 +957,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     }
 
     return MenuPage(
-      title: 'Offline mode',
+      title: 'Saved trailers',
       listenable: Listenable.merge([sync, sync.store]),
       text: () =>
           'Keep trailers on this PC so they play without internet. They save in the '
@@ -1053,52 +1131,58 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     ],
   );
 
-  MenuPage _screensPage() => MenuPage(
+  /// Monitors and/or the picture settings (fill the screen, skip openings).
+  MenuPage _screensPage({bool monitors = true, bool picture = true}) => MenuPage(
     title: 'Screens',
-    items: () {
-      final all = _allMonitors ?? const <Monitor>[];
-      final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
-      return [
-        if (!_android && all.length < 2)
-          MenuItem(
-            _allMonitors == null ? 'Looking for monitors…' : 'One monitor',
-            detail: 'Trailers play on your monitor. Connect another and they can play on both.',
+    items: () => [
+      for (final i in _screenItems())
+        if (i.icon == Icons.monitor_rounded ? monitors : picture) i,
+    ],
+  );
+
+  List<MenuItem> _screenItems() {
+    final all = _allMonitors ?? const <Monitor>[];
+    final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
+    return [
+      if (!_android && all.length < 2)
+        MenuItem(
+          _allMonitors == null ? 'Looking for monitors…' : 'One monitor',
+          detail: 'Trailers play on your monitor. Connect another and they can play on both.',
+          icon: Icons.monitor_rounded,
+        ),
+      if (!_android && all.length >= 2)
+        for (final (i, m) in all.indexed)
+          _toggle(
+            m.label(i),
+            on.contains(m.id),
+            (v) => _setMonitor(all, m, v),
+            detail: 'Each monitor shows its own trailer; stopping one stops them all.',
             icon: Icons.monitor_rounded,
           ),
-        if (!_android && all.length >= 2)
-          for (final (i, m) in all.indexed)
-            _toggle(
-              m.label(i),
-              on.contains(m.id),
-              (v) => _setMonitor(all, m, v),
-              detail: 'Each monitor shows its own trailer; stopping one stops them all.',
-              icon: Icons.monitor_rounded,
-            ),
-        _toggle(
-          'Fill the screen',
-          _fillScreen,
-          (v) {
-            _fillScreen = v;
-            widget.onScreensChanged(_current);
-          },
-          detail: _fillScreen
-              ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
-                    '(e.g. ultrawide), its edges are cropped.'
-              : 'Off: the whole trailer is shown, with black bars if needed.',
-          icon: Icons.fit_screen_rounded,
-        ),
-        _choice(
-          'Skip trailer openings',
-          const [0, 3, 5, 8, 12],
-          _skipIntro,
-          (s) => s == 0 ? 'Off' : '$s s',
-          (s) => _skipIntro = s,
-          detail: 'Start each trailer a few seconds in, past logos and black screens.',
-          icon: Icons.fast_forward_rounded,
-        ),
-      ];
-    },
-  );
+      _toggle(
+        'Fill the screen',
+        _fillScreen,
+        (v) {
+          _fillScreen = v;
+          widget.onScreensChanged(_current);
+        },
+        detail: _fillScreen
+            ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
+                  '(e.g. ultrawide), its edges are cropped.'
+            : 'Off: the whole trailer is shown, with black bars if needed.',
+        icon: Icons.fit_screen_rounded,
+      ),
+      _choice(
+        'Skip trailer openings',
+        const [0, 3, 5, 8, 12],
+        _skipIntro,
+        (s) => s == 0 ? 'Off' : '$s s',
+        (s) => _skipIntro = s,
+        detail: 'Start each trailer a few seconds in, past logos and black screens.',
+        icon: Icons.fast_forward_rounded,
+      ),
+    ];
+  }
 
   MenuPage _soundPage() => MenuPage(
     title: 'Sound',

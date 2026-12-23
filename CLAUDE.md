@@ -361,6 +361,16 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   (`GetSystemMetrics`); log "Menu window check: screen …". Theme
   (`buildTheme`): App Shortcuts' neutral greys (#14161C background, #262A34
   tiles, #ECEEF2 text); the accent no longer tints backgrounds.
+- Build 77 (user's "Menu Revamp" request, concept approved with one change:
+  library and offline together, offline as a switch): home = Play, update,
+  Games, Trailers, Screensaver, Look & screens, Power, Help & updates, Close.
+  Games (`_gamesPage`, tiles) = Library, Show games, Systems, Favorites,
+  Hidden games (`hiddenGamesPage` in offline_screen.dart), Steam account,
+  Offline mode switch (on = `_offlineOnMode`, the last non-off choice, else
+  all), Saved trailers (`_offlinePage`, now titled so). Trailers = sound +
+  picture (`_screensPage(monitors: false)`), Look & screens = appearance +
+  monitors, Power = battery + play time, Help = updates + troubleshooting.
+  The old section pages are kept and composed.
 - `ui/controller_navigation.dart` (old focus-based controller menus) was
   removed in build 74; nothing used it any more.
 - Monitors (`platform/monitors.dart`, screen_retriever): the main process
