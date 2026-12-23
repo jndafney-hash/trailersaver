@@ -93,22 +93,26 @@ void main() {
     expect(find.text('Play trailers'), findsWidgets);
     expect(find.text('Update available (build 9)'), findsOneWidget);
 
-    // Controller: down twice = Library (after Play and the update), Ⓐ opens it, Ⓑ goes back.
-    await press(MenuCommand.down, 2);
+    // Controller: the home screen is a grid of big tiles. Right twice = Library
+    // (after Play and the update), Ⓐ opens it, Ⓑ goes back.
+    await press(MenuCommand.right, 2);
     await press(MenuCommand.activate);
     expect(find.text('Using your Winhanced library'), findsOneWidget);
     await press(MenuCommand.back);
     expect(find.text('Using your Winhanced library'), findsNothing);
 
-    // Down all the way: the last section is reachable and on screen.
-    await press(MenuCommand.down, 25);
+    // Down and right all the way: the last tile is reachable and on screen.
+    await press(MenuCommand.down, 10);
+    await press(MenuCommand.right, 10);
     expect(find.text('Updates').hitTestable(), findsOneWidget);
-    await press(MenuCommand.up, 25);
+    await press(MenuCommand.up, 10);
+    await press(MenuCommand.left, 10);
 
     // Touch: open Systems.
     await tap('Systems');
-    expect(find.text('Steam  (1,838)'), findsOneWidget);
-    expect(find.text('PlayStation (PS5)  (342)'), findsOneWidget);
+    expect(find.text('Steam'), findsOneWidget);
+    expect(find.text('1,838 games'), findsOneWidget);
+    expect(find.text('342 games · Remote Play'), findsOneWidget);
     await press(MenuCommand.back);
 
     // Appearance: ▶ on "Accent color" changes it; Ⓐ on "Mode" lists the choices.

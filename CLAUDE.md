@@ -326,6 +326,15 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   choice row: ◀ ▶ cycles, Ⓐ opens the list. Pictures checked at 1280×800.
   "See all trailers" (`offline_screen.dart`) is still the old kind, opened
   inside `ControllerNavigation` (next stage).
+- Build 72 (user: build 71 "still sucks", wants App Shortcuts' look: big
+  icons, not just vertical scrolling, made for touch): pages with
+  `columns: 0` draw `cells` items as big square tiles (~180×176, 72 px
+  icon circle in the item's `iconColor`, title, one line of value/detail,
+  On/Off badge for toggles), as many across as fit (`MenuPage.fitColumns`,
+  6 at 1280 wide); moving is by grid. Home = tiles (Play and an update take
+  2), fits 1280×800 without scrolling. Systems, favorites and choice lists
+  (`_choice` → tiles, accent colours shown in colour) are tiles too; pages
+  of settings stay big rows (like App Shortcuts' edit page).
 - (Older, now only the offline screen) `ui/controller_navigation.dart` turns controller input
   (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
   hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's

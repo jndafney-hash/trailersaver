@@ -445,6 +445,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     String detail = '',
     IconData? icon,
     Color? iconColor,
+    Color? Function(T)? colorOf,
   }) {
     final at = options.indexOf(current);
     return MenuItem(
@@ -467,7 +468,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             for (final o in options)
               MenuItem(
                 label(o),
-                icon: o == current ? Icons.radio_button_checked : Icons.radio_button_off,
+                cells: 1,
+                detail: o == current ? 'Current' : '',
+                icon: colorOf != null
+                    ? (o == current ? Icons.check_circle_rounded : Icons.circle)
+                    : (o == current ? Icons.check_circle_rounded : Icons.circle_outlined),
+                iconColor: colorOf?.call(o),
                 onSelect: () {
                   _shell.pop();
                   set(o);
@@ -487,10 +493,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     String detail = '',
     IconData? icon,
     bool enabled = true,
+    int cells = 0,
   }) => MenuItem(
     title,
     detail: detail,
     icon: icon,
+    cells: cells,
     toggle: on,
     enabled: enabled,
     onSelect: () {
@@ -514,14 +522,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         ),
       );
 
-  MenuItem _section(String title, IconData icon, String detail, MenuPage Function() page) =>
-      MenuItem(
-        title,
-        detail: detail,
-        detailLines: 2,
-        icon: icon,
-        onSelect: () => _shell.push(page()),
-      );
+  /// A big tile on the home screen that opens a section's page.
+  MenuItem _section(
+    String title,
+    IconData icon,
+    String detail,
+    MenuPage Function() page, {
+    Color? color,
+  }) => MenuItem(
+    title,
+    detail: detail,
+    icon: icon,
+    iconColor: color,
+    cells: 1,
+    onSelect: () => _shell.push(page()),
+  );
 
   static String _minutes(int m) => '$m min';
 
@@ -530,11 +545,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   MenuPage _home() => MenuPage(
     title: 'TrailerSaver',
     listenable: Listenable.merge([widget.updates, widget.favorites]),
-    text: () => [
-      if (widget.error != null) '⚠ ${widget.error}\n',
-      'Plays trailers of the games you own. During trailers: Ⓐ plays the game, '
-          '◀ ▶ browse, Ⓨ stars a favorite, a tap shows buttons, anything else stops.',
-    ].join('\n'),
+    text: () => widget.error == null ? '' : '⚠ ${widget.error}',
     keys: () => {MenuKey.start: MenuAction('Play trailers', _start)},
     items: () {
       final update = widget.updates.available;
@@ -546,17 +557,19 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       return [
         MenuItem(
           'Play trailers',
-          detail: _canStart ? 'Start the shuffle now (☰ also works)' : 'Set up a library first',
+          detail: _canStart ? 'Start the shuffle' : 'Set up a library first',
           icon: Icons.play_arrow_rounded,
           accent: true,
+          cells: 2,
           onSelect: _start,
         ),
         if (showUpdate)
           MenuItem(
             'Update available (build ${update.build})',
             detail: update.notes.isEmpty ? 'Ⓐ installs it' : update.notes,
-            detailLines: 2,
             icon: Icons.system_update_rounded,
+            iconColor: Colors.lightGreen,
+            cells: 2,
             onSelect: widget.onInstallUpdate,
           ),
         _section(
@@ -571,12 +584,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             'Show: ${_showGames.label}',
           ].join(' · '),
           _libraryPage,
+          color: Colors.blue,
         ),
         _section(
           'Systems',
           Icons.sports_esports_rounded,
           _disabledStores.isEmpty ? 'All on' : '${_disabledStores.length} turned off',
           _systemsPage,
+          color: Colors.purpleAccent,
         ),
         _section(
           'Favorites',
@@ -584,24 +599,28 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           '${favorites == 0 ? 'None yet' : '$favorites starred'}'
               '${_favoritesOnly ? ' · Favorites only' : ''}',
           _favoritesPage,
+          color: Colors.amber,
         ),
         _section(
           'Offline mode',
           Icons.download_for_offline_rounded,
           '${_offlineMode.label} · ${widget.offlineSync.store.count} saved',
           _offlinePage,
+          color: Colors.teal,
         ),
         _section(
           widget.winhancedFound ? 'Steam account (optional)' : 'Steam account',
           Icons.person_rounded,
           _current.hasSteamAccount ? 'Entered' : 'Not entered',
           _steamPage,
+          color: Colors.lightBlue,
         ),
         _section(
           'Appearance',
           Icons.palette_rounded,
           '${_mode.label} · ${_accent.label}',
           _appearancePage,
+          color: Colors.pinkAccent,
         ),
         _section(
           'Screens',
@@ -609,24 +628,28 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           '${_fillScreen ? 'Fill the screen' : 'Whole picture'} · '
               'skip openings: ${_skipIntro == 0 ? 'off' : '$_skipIntro s'}',
           _screensPage,
+          color: Colors.cyan,
         ),
         _section(
           'Sound',
           Icons.volume_up_rounded,
           _soundOn ? 'On · ${_volume.round()}%' : 'Off',
           _soundPage,
+          color: Colors.orange,
         ),
         _section(
           'Play time',
           Icons.timer_rounded,
           _playMinutes == 0 ? 'No limit' : 'Stops after $_playMinutes min',
           _playTimePage,
+          color: Colors.lime,
         ),
         _section(
           'Battery saver',
           Icons.battery_saver_rounded,
           _batteryLabel(_batterySaver),
           _batteryPage,
+          color: Colors.green,
         ),
         if (_android)
           _section(
@@ -634,6 +657,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             Icons.bedtime_rounded,
             _ssInfo?.chosen == true ? 'TrailerSaver is your screen saver' : 'Not set up',
             _androidScreensaverPage,
+            color: Colors.indigoAccent,
           ),
         if (WindowsScreensaver.isSupported)
           _section(
@@ -642,14 +666,22 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             '${_idleWatcher ? 'Idle timer on' : 'Idle timer off'} · '
                 'starts after $_screensaverMinutes min',
             _windowsScreensaverPage,
+            color: Colors.indigoAccent,
           ),
         _section(
           'Troubleshooting',
           Icons.build_rounded,
           'Playback log, trailers that didn\'t play, refresh trailers',
           _troubleshootingPage,
+          color: Colors.redAccent,
         ),
-        _section('Updates', Icons.system_update_alt_rounded, AppVersion.label, _updatesPage),
+        _section(
+          'Updates',
+          Icons.system_update_alt_rounded,
+          AppVersion.label,
+          _updatesPage,
+          color: Colors.lightGreen,
+        ),
       ];
     },
   );
@@ -734,7 +766,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   MenuPage _systemsPage() => MenuPage(
     title: 'Systems',
-    text: () => 'Choose which stores and systems play trailers.',
+    text: () => 'Choose which stores and systems play trailers. Ⓐ or a tap turns one on or off.',
     items: () {
       final counts = _counts ?? const <Store, int>{};
       final stores = widget.winhancedFound && counts.isNotEmpty
@@ -743,19 +775,23 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       return [
         for (final store in stores)
           _toggle(
-            counts[store] == null ? store.label : '${store.label}  (${_n(counts[store]!)})',
+            store.label,
             !_disabledStores.contains(store),
             (on) {
               _disabledStores = {..._disabledStores};
               on ? _disabledStores.remove(store) : _disabledStores.add(store);
             },
-            detail: store == Store.playstation
-                ? 'Plays on your PS5: Ⓐ opens Winhanced to start Remote Play'
-                : store == Store.emulated
-                ? (_android
-                      ? 'Games from ES-DE that have downloaded videos'
-                      : 'Trailers need downloaded videos (ES-DE), coming later')
-                : '',
+            detail: [
+              if (counts[store] != null) '${_n(counts[store]!)} games',
+              if (store == Store.playstation) 'Remote Play',
+              if (store == Store.emulated && !_android) 'Coming later',
+            ].join(' · '),
+            icon: switch (store) {
+              Store.playstation => Icons.videogame_asset_rounded,
+              Store.emulated => Icons.memory_rounded,
+              _ => Icons.sports_esports_rounded,
+            },
+            cells: 1,
           ),
       ];
     },
@@ -782,6 +818,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         MenuItem(
           f.title,
           detail: f.system,
+          cells: 1,
           icon: Icons.star_rounded,
           iconColor: Colors.amber,
           onSelect: () => _shell.push(
@@ -981,6 +1018,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _accent,
         (a) => a.label,
         (a) => _setAppearance(accent: a),
+        colorOf: (a) => a.color,
         detail: 'Also used for the game name card on trailers.',
         icon: Icons.circle,
         iconColor: _accent.color,

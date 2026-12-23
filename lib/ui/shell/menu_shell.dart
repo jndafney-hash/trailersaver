@@ -123,6 +123,12 @@ class MenuPage {
 
   int selected;
   final scroll = ScrollController();
+
+  /// Big-tile pages (columns 0): how many tiles fit across, as last drawn.
+  int fitColumns = 1;
+
+  /// Columns used for moving around the grid.
+  int get gridColumns => columns > 0 ? columns : fitColumns;
 }
 
 /// The stack of pages. Pages push and pop through this.
@@ -366,7 +372,7 @@ class MenuShellState extends State<MenuShell> {
 
   /// Where each item sits on a grid: (row, first column, columns taken).
   static List<(int, int, int)> _places(MenuPage page, List<MenuItem> items) {
-    final columns = page.columns > 0 ? page.columns : 1;
+    final columns = page.gridColumns;
     final out = <(int, int, int)>[];
     var row = 0, column = 0;
     for (final i in items) {
@@ -574,11 +580,28 @@ class MenuShellState extends State<MenuShell> {
     );
   }
 
+  /// Big tiles: about this wide (they stretch to fill the row) and high.
+  static const _tileWidth = 180.0, _tileHeight = 176.0, _gap = 12.0;
+
   Widget _content(MenuPage page, List<MenuItem> items, ColorScheme scheme) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final big = page.columns == 0;
+        final grid = items.any((i) => i.cells > 0);
+        final maxWidth = grid ? (big ? 1400.0 : 1100.0) : 960.0;
+        final inner = (box.maxWidth - 48).clamp(100.0, maxWidth);
+        if (big) {
+          page.fitColumns = ((inner + _gap) / (_tileWidth + _gap)).floor().clamp(1, 12);
+        }
+        return _scroll(page, items, scheme, inner, big);
+      },
+    );
+  }
+
+  Widget _scroll(MenuPage page, List<MenuItem> items, ColorScheme scheme, double inner, bool big) {
     final text = page.text?.call() ?? '';
     final footerText = page.footerText?.call() ?? '';
-    final grid = items.any((i) => i.cells > 0);
-    final columns = page.columns > 0 ? page.columns : 1;
+    final columns = page.gridColumns;
     final rows = <Widget>[];
     var gridRow = <Widget>[];
     var used = 0;
@@ -587,8 +610,11 @@ class MenuShellState extends State<MenuShell> {
       if (used < columns) gridRow.add(Spacer(flex: columns - used));
       rows.add(
         Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: SizedBox(height: 60, child: Row(children: gridRow)),
+          padding: EdgeInsets.only(bottom: big ? _gap : 10),
+          child: SizedBox(
+            height: big ? _tileHeight : 60,
+            child: Row(children: gridRow),
+          ),
         ),
       );
       gridRow = [];
@@ -599,6 +625,7 @@ class MenuShellState extends State<MenuShell> {
       final tile = _Tile(
         key: _itemKeys[index],
         item: item,
+        big: big,
         selected: index == page.selected,
         onTap: () => _tapItem(page, index, item),
       );
@@ -610,7 +637,10 @@ class MenuShellState extends State<MenuShell> {
         gridRow.add(
           Expanded(
             flex: item.cells,
-            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 5), child: tile),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: big ? _gap / 2 : 5),
+              child: tile,
+            ),
           ),
         );
         used += item.cells;
@@ -621,8 +651,8 @@ class MenuShellState extends State<MenuShell> {
       controller: page.scroll,
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
       child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: grid ? 1100 : 960),
+        child: SizedBox(
+          width: inner,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -742,8 +772,106 @@ class _ButtonDot extends StatelessWidget {
 class _Tile extends StatelessWidget {
   final MenuItem item;
   final bool selected;
+  final bool big;
   final VoidCallback onTap;
-  const _Tile({super.key, required this.item, required this.selected, required this.onTap});
+  const _Tile({
+    super.key,
+    required this.item,
+    required this.selected,
+    required this.onTap,
+    this.big = false,
+  });
+
+  /// A big square tile with a large icon, like App Shortcuts' home screen.
+  Widget _bigTile(ColorScheme scheme, Color fill, Color ink, Color dim, Border border) {
+    final iconColor = item.accent ? ink : item.iconColor ?? scheme.primary;
+    return Opacity(
+      opacity: item.enabled ? 1 : 0.45,
+      child: AnimatedScale(
+        scale: selected ? 1.04 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: Material(
+          color: fill,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: onTap,
+            child: Container(
+              decoration: BoxDecoration(border: border, borderRadius: BorderRadius.circular(14)),
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 72,
+                          height: 72,
+                          decoration: BoxDecoration(
+                            color: iconColor.withValues(alpha: item.accent ? 0.18 : 0.16),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            item.icon ?? Icons.circle_outlined,
+                            size: 44,
+                            color: iconColor,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          textAlign: TextAlign.center,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            height: 1.15,
+                            fontWeight: FontWeight.bold,
+                            color: ink,
+                          ),
+                        ),
+                        if ((item.value ?? item.detail).isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            item.value ?? item.detail,
+                            maxLines: 1,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: dim),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (item.toggle != null)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: item.toggle! ? Colors.green : scheme.outline,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          item.toggle! ? 'On' : 'Off',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -759,6 +887,7 @@ class _Tile extends StatelessWidget {
     final border = selected
         ? Border.all(color: scheme.onSurface, width: 4)
         : Border.all(color: Colors.transparent, width: 4);
+    if (item.cells > 0 && big) return _bigTile(scheme, fill, ink, dim, border);
     if (item.cells > 0) {
       return Material(
         color: fill,
