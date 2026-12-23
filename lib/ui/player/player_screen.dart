@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../core/log.dart';
 import '../../core/models/game.dart';
+import '../../core/models/install_state.dart';
 import '../../core/models/store.dart';
 import '../../core/models/trailer.dart';
 import '../../core/result.dart';
@@ -159,6 +160,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _generation = 0;
   Timer? _stallTimer;
   Timer? _overlayTimer;
+
+  // Touch: a tap shows big on-screen buttons (hidden again after a while
+  // or by another tap); a sideways swipe goes to the next/previous trailer.
+  bool _touchButtons = false;
+  Timer? _touchButtonsTimer;
+  final _touchStarts = <int, (Offset, DateTime)>{};
+  int? _pointerOnButtons;
   bool _overlayVisible = false;
   String? _notice;
   String? _toast;
@@ -893,7 +901,56 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  void _onPointerDown(PointerDownEvent e) {
+    if (e.kind == PointerDeviceKind.mouse) {
+      _timedOut ? _exit('click after the play time limit') : _launch();
+      return;
+    }
+    _touchStarts[e.pointer] = (e.position, DateTime.now());
+  }
+
+  void _onPointerUp(PointerUpEvent e) {
+    final start = _touchStarts.remove(e.pointer);
+    final onButtons = _pointerOnButtons == e.pointer;
+    if (onButtons) _pointerOnButtons = null;
+    if (start == null || onButtons) return;
+    final (from, at) = start;
+    final move = e.position - from;
+    if (_timedOut) {
+      _exit('touch after the play time limit');
+      return;
+    }
+    if (_launching != null || _inGrace) return;
+    if (move.dx.abs() > 80 && move.dx.abs() > move.dy.abs() * 1.5) {
+      _onCommand(move.dx < 0 ? PlayerCommand.next : PlayerCommand.previous, from: 'swipe');
+      return;
+    }
+    final quick = DateTime.now().difference(at) < const Duration(milliseconds: 600);
+    if (move.distance < _mouseThreshold && quick) _showTouchButtons(!_touchButtons);
+  }
+
+  void _showTouchButtons(bool show) {
+    _touchButtonsTimer?.cancel();
+    if (show) {
+      _touchButtonsTimer = Timer(const Duration(seconds: 6), () => _showTouchButtons(false));
+    }
+    if (mounted && show != _touchButtons) setState(() => _touchButtons = show);
+  }
+
+  /// A press on one of the on-screen buttons.
+  void _onTouchButton(PlayerCommand command) {
+    if (command == PlayerCommand.exit) {
+      _exit('touch Close');
+      return;
+    }
+    if (command == PlayerCommand.launch) _showTouchButtons(false);
+    if (command != PlayerCommand.launch) _showTouchButtons(true); // keep them up a while
+    _onCommand(command, from: 'touch');
+  }
+
   void _onMouseMove(PointerEvent event) {
+    // Finger and pen movement is handled as taps and swipes instead.
+    if (event.kind != PointerDeviceKind.mouse) return;
     if (_inGrace) {
       _mouseAnchor = event.position;
       return;
@@ -913,6 +970,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     _stallTimer?.cancel();
     _overlayTimer?.cancel();
+    _touchButtonsTimer?.cancel();
     _playLimitTimer?.cancel();
     _toastTimer?.cancel();
     _launchSlowTimer?.cancel();
@@ -934,11 +992,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
             behavior: HitTestBehavior.opaque,
             onPointerHover: _onMouseMove,
             onPointerMove: _onMouseMove,
-            onPointerDown: (e) {
-              if (e.kind == PointerDeviceKind.mouse) {
-                _timedOut ? _exit('click after the play time limit') : _launch();
-              }
-            },
+            onPointerDown: _onPointerDown,
+            onPointerUp: _onPointerUp,
+            onPointerCancel: (e) => _touchStarts.remove(e.pointer),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -994,6 +1050,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   _CornerTags(
                     game: _current!.game,
                     favorite: widget.favorites.contains(_current!.game.key),
+                  ),
+                if (_touchButtons && _current != null && _launching == null && !_timedOut)
+                  Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: (e) => _pointerOnButtons = e.pointer,
+                    child: _TouchButtons(
+                      favorite: widget.favorites.contains(_current!.game.key),
+                      installed: _current!.game.installState != InstallState.notInstalled,
+                      onPressed: _onTouchButton,
+                    ),
                   ),
                 if (_toast != null) _Toast(text: _toast!),
                 if (_notice != null) _Notice(text: _notice!),
@@ -1075,6 +1141,87 @@ class _Tag extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Big buttons for touch screens, shown after a tap.
+class _TouchButtons extends StatelessWidget {
+  final bool favorite;
+  final bool installed;
+  final void Function(PlayerCommand) onPressed;
+  const _TouchButtons({required this.favorite, required this.installed, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button(IconData icon, String label, PlayerCommand command, {bool main = false}) {
+      final size = main ? 96.0 : 72.0;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Material(
+              color: main ? Colors.white : Colors.black.withValues(alpha: 0.6),
+              shape: const CircleBorder(side: BorderSide(color: Colors.white54, width: 1.5)),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => onPressed(command),
+                child: SizedBox(
+                  width: size,
+                  height: size,
+                  child: Icon(icon, size: size * 0.5, color: main ? Colors.black : Colors.white),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                shadows: [Shadow(blurRadius: 6)],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        const Positioned.fill(
+          child: IgnorePointer(child: ColoredBox(color: Color(0x55000000))),
+        ),
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              button(Icons.skip_previous_rounded, 'Previous', PlayerCommand.previous),
+              button(
+                favorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                favorite ? 'Unstar' : 'Star',
+                PlayerCommand.favorite,
+              ),
+              button(
+                installed ? Icons.play_arrow_rounded : Icons.download_rounded,
+                installed ? 'Play' : 'Get it',
+                PlayerCommand.launch,
+                main: true,
+              ),
+              button(Icons.settings_rounded, 'Settings', PlayerCommand.settings),
+              button(Icons.skip_next_rounded, 'Next', PlayerCommand.next),
+            ],
+          ),
+        ),
+        Positioned(
+          top: 24,
+          right: 24,
+          child: button(Icons.close_rounded, 'Close', PlayerCommand.exit),
+        ),
+      ],
     );
   }
 }

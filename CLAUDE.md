@@ -241,6 +241,12 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   fade out 0.3 s before switching, 0.7 s before a trailer's end, fade in
   0.5 s once the next one plays; sound ramps with it.
 - **Skip openings:** mpv `start` = `skipIntroSeconds` (default 5, 0 = off).
+- **Touch (build 70, Xbox-mode handheld):** a tap shows `_TouchButtons`
+  (Previous, Star, Play/Get it, Settings, Next; Close top-right), hidden
+  after 6 s or by another tap; a sideways swipe (> 80 px) = next/previous.
+  Finger/pen movement no longer closes the player (only real mouse movement
+  does); a mouse click still launches. Taps on the buttons are told apart by
+  an inner `Listener` (`_pointerOnButtons`).
 - **Ignored:** right stick, small stick movement, triggers, stick clicks (drift, picking up the pad).
 - **Exit:** any other key/button, or mouse movement beyond a small
   threshold (ignore the first 1.5 s and sub-pixel jitter).
