@@ -239,6 +239,11 @@ MenuPage _gamesPage(
           detailLines: 1,
           icon: ticked.contains(g.key) ? Icons.check_box_rounded : _stateIcon(g),
           iconColor: ticked.contains(g.key) ? Colors.white : _stateColor(g),
+          leading: _GamePicture(
+            appId: g.steamAppId,
+            badge: ticked.contains(g.key) ? Icons.check_box_rounded : _stateIcon(g),
+            badgeColor: ticked.contains(g.key) ? Colors.white : _stateColor(g),
+          ),
           value: ticked.contains(g.key) ? 'Ticked' : null,
           onSelect: () => shell.push(
             _choicesPage(
@@ -296,6 +301,15 @@ MenuPage _choicesPage(
   return MenuPage(
     title: one?.title ?? '${_n(chosen.length)} games ticked',
     listenable: listen,
+    header: one?.steamAppId == null
+        ? null
+        : (context) => Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _GamePicture(appId: one!.steamAppId, width: 276, height: 129),
+            ),
+          ),
     text: () => one != null
         ? '${one.system} · ${_stateText(sync, one)}'
         : chosen.map((i) => i.title).take(6).join(', ') + (chosen.length > 6 ? '…' : ''),
@@ -375,6 +389,70 @@ MenuPage _choicesPage(
       ];
     },
   );
+}
+
+/// The game's picture from Steam (its store header), with its state as a
+/// small badge in the corner. Without a picture: just the state icon.
+class _GamePicture extends StatelessWidget {
+  final String? appId;
+  final IconData? badge;
+  final Color? badgeColor;
+  final double width, height;
+
+  const _GamePicture({
+    required this.appId,
+    this.badge,
+    this.badgeColor,
+    this.width = 112,
+    this.height = 52,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final id = appId;
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    Widget fallback() => Container(
+      color: Colors.white10,
+      alignment: Alignment.center,
+      // With a corner badge, the middle shows a plain controller (no twin icons).
+      child: id != null && badge != null
+          ? const Icon(Icons.sports_esports_rounded, size: 28, color: Colors.white24)
+          : Icon(badge ?? Icons.sports_esports_rounded, size: 30, color: badgeColor),
+    );
+    final picture = id == null || int.tryParse(id) == null
+        ? fallback()
+        : Image.network(
+            'https://cdn.cloudflare.steamstatic.com/steam/apps/$id/header.jpg',
+            fit: BoxFit.cover,
+            cacheWidth: (width * ratio).round(),
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => fallback(),
+            frameBuilder: (_, child, frame, sync) =>
+                frame == null && !sync ? Container(color: Colors.white10) : child,
+          );
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: ClipRRect(borderRadius: BorderRadius.circular(6), child: picture),
+          ),
+          if (badge != null && id != null)
+            Positioned(
+              right: -6,
+              bottom: -6,
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: const BoxDecoration(color: Color(0xFF14161C), shape: BoxShape.circle),
+                child: Icon(badge, size: 22, color: badgeColor),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 String _stateText(OfflineSync sync, OfflineItem g) {

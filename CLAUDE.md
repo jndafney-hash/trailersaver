@@ -296,6 +296,12 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   `offline_deleted.json`, not downloaded again) and "Don't play" (hidden
   list = `FavoritesStore(prefsKey: hiddenKey)`; player and downloads skip
   it) are kept separate on purpose.
+  Build 76: each game row shows the game's picture (Steam
+  `cdn.cloudflare.steamstatic.com/steam/apps/<id>/header.jpg`) with the state
+  icon as a corner badge; the choices page shows it bigger. App id:
+  `OfflineItem.steamAppId` via `OfflineSync.steamAppId` (set in AppServices:
+  Steam key, else the cached title match `matchKeyFor`, no lookups). No
+  picture / offline: a grey controller placeholder.
 - Settings sections are collapsible (`_sectionize` in settings_screen.dart:
   each `heading()` starts a `_Section`).
 - Idle timer writes `idle_watcher.log` (app support); settings shows its last

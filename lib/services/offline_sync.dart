@@ -45,6 +45,9 @@ class OfflineItem {
   /// Marked "Don't play".
   final bool hidden;
 
+  /// The game's Steam app id, if known (for its picture).
+  final String? steamAppId;
+
   const OfflineItem(
     this.key,
     this.title,
@@ -52,6 +55,7 @@ class OfflineItem {
     this.state, {
     this.reason,
     this.hidden = false,
+    this.steamAppId,
   });
 }
 
@@ -67,6 +71,9 @@ class OfflineSync extends ChangeNotifier {
 
   /// Games marked "Don't play": never downloaded.
   final FavoritesStore hidden;
+
+  /// Finds a game's Steam app id from its key and title (set by the app).
+  String? Function(String key, String title)? steamAppId;
 
   OfflineSync(this.store, this.favorites, this.hidden) {
     favorites.addListener(_onFavoritesChanged);
@@ -130,6 +137,7 @@ class OfflineSync extends ChangeNotifier {
         t.system,
         OfflineItemState.saved,
         hidden: hidden.contains(t.key),
+        steamAppId: steamAppId?.call(t.key, t.title),
       );
     }
     for (final e in _seen.values) {
@@ -154,6 +162,7 @@ class OfflineSync extends ChangeNotifier {
         state,
         reason: reason,
         hidden: hidden.contains(key),
+        steamAppId: steamAppId?.call(key, e.game.title),
       );
     }
     return out.values.toList();

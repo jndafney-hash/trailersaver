@@ -39,7 +39,8 @@ class SteamSearchTrailerProvider implements TrailerProvider {
       game.store != Store.steam && game.store != Store.emulated && game.store != Store.other;
 
   String _key(Game game) => matchKey(game);
-  static String matchKey(Game game) => 'match:${normalizeTitle(game.title)}';
+  static String matchKey(Game game) => matchKeyFor(game.title);
+  static String matchKeyFor(String title) => 'match:${normalizeTitle(title)}';
 
   /// The Steam app id found earlier for a non-Steam game, if any (no lookup).
   static String? cachedAppId(JsonCache cache, Game game) {

@@ -86,7 +86,15 @@ class AppServices {
     this.offlineStore,
     this.offlineSync,
     this.updates,
-  );
+  ) {
+    // Game pictures on "See all trailers": Steam games by id, others by the
+    // Steam match their trailer came from (cached, no extra lookups).
+    offlineSync.steamAppId = (key, title) {
+      if (key.startsWith('${Store.steam.name}:')) return key.substring(Store.steam.name.length + 1);
+      final v = steamMatchCache.getStale(SteamSearchTrailerProvider.matchKeyFor(title));
+      return v is String && v.isNotEmpty ? v : null;
+    };
+  }
 
   /// [extraCopy]: this is a copy playing on another monitor.
   static Future<AppServices> create(Directory cacheDir, {bool extraCopy = false}) async {

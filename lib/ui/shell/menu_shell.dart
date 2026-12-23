@@ -53,6 +53,9 @@ class MenuItem {
   /// Extra content under the text (progress bars, live status).
   final Widget? below;
 
+  /// Drawn instead of the icon on rows (e.g. a game's picture).
+  final Widget? leading;
+
   const MenuItem(
     this.title, {
     this.detail = '',
@@ -67,6 +70,7 @@ class MenuItem {
     this.onSelect,
     this.onAdjust,
     this.below,
+    this.leading,
   });
 
   /// Text only: nothing happens when it is chosen.
@@ -1028,7 +1032,10 @@ class _Tile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Row(
               children: [
-                if (item.icon != null) ...[
+                if (item.leading != null) ...[
+                  item.leading!,
+                  const SizedBox(width: 16),
+                ] else if (item.icon != null) ...[
                   Icon(item.icon, size: 32, color: item.iconColor ?? ink),
                   const SizedBox(width: 16),
                 ],
