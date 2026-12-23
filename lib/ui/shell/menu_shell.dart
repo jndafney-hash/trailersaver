@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../platform/controller.dart';
-import '../../platform/window.dart';
 import '../../services/menu_input.dart';
 
 /// Menus built the way App Shortcuts does them, because that works
@@ -207,11 +206,19 @@ class MenuShellState extends State<MenuShell> {
     widget.controller.addListener(_changed);
     _watchPage();
     _sub = (widget.commands ?? ControllerInput.menu()).listen(_onPad);
+    // Keys are taken before any focus handling, so nothing can "lose" them.
+    HardwareKeyboard.instance.addHandler(_onAnyKey);
+  }
+
+  bool _onAnyKey(KeyEvent e) {
+    if (!_active) return false;
+    return _onKey(_focus, e) == KeyEventResult.handled;
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    HardwareKeyboard.instance.removeHandler(_onAnyKey);
     widget.controller.removeListener(_changed);
     _pageListenable?.removeListener(_redraw);
     _focus.dispose();
@@ -241,8 +248,6 @@ class MenuShellState extends State<MenuShell> {
 
   void _onPad(MenuCommand c) {
     if (!_active) return;
-    // Windows only passes controller input to the window in front.
-    unawaited(AppWindow.focusIfBehind());
     final key = switch (c) {
       MenuCommand.up => MenuKey.up,
       MenuCommand.down => MenuKey.down,
@@ -526,7 +531,6 @@ class MenuShellState extends State<MenuShell> {
     return Focus(
       focusNode: _focus,
       autofocus: true,
-      onKeyEvent: _onKey,
       child: Material(
         color: scheme.surface,
         child: Column(

@@ -6,6 +6,7 @@ import '../core/log.dart';
 import '../services/menu_input.dart';
 import '../services/app_log.dart';
 import '../services/player_input.dart';
+import 'xinput_menu.dart';
 
 /// Turns game controller button presses into [PlayerCommand]s.
 ///
@@ -88,6 +89,10 @@ class ControllerInput {
   /// Controller input for menus. Directions repeat while held (like a
   /// keyboard), and the left stick works as a D-pad.
   static Stream<MenuCommand> menu() {
+    // Windows: read XInput directly, like App Shortcuts (works in Xbox
+    // mode); the plugin's events are the fallback.
+    final xinput = XInputMenu.stream();
+    if (xinput != null) return xinput;
     const firstRepeat = Duration(milliseconds: 400);
     const repeatEvery = Duration(milliseconds: 110);
     final held = <Object, (MenuCommand, Timer?)>{};

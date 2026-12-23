@@ -152,6 +152,39 @@ class AppWindow {
 
   /// Takes the front if another window has it (Windows hands controller
   /// input only to the window in front). At most once every 2 s.
+  static int _ownHwnd = 0;
+  static int Function()? _foreground;
+
+  /// Whether TrailerSaver's window is the one in front (Windows; elsewhere
+  /// always true). Cheap enough to ask every few milliseconds.
+  static bool isInFront() {
+    if (!Platform.isWindows) return true;
+    try {
+      _foreground ??= DynamicLibrary.open('user32.dll')
+          .lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow');
+      if (_ownHwnd == 0) _ownHwnd = _ourWindow();
+      if (_ownHwnd == 0) return true;
+      return _foreground!() == _ownHwnd;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// The settings menus fill the screen, without Windows' title bar (Xbox
+  /// mode on a handheld), and come to the front. Unlike trailers: not
+  /// always on top, and the screen may sleep.
+  static Future<void> menuFullScreen() async {
+    if (!_isDesktop) return;
+    try {
+      await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
+      await windowManager.setFullScreen(true);
+      await windowManager.focus();
+      if (Platform.isWindows) _forceForeground();
+    } catch (e) {
+      AppLog.note('Could not fill the screen for the menu: $e');
+    }
+  }
+
   static Future<void> focusIfBehind() async {
     if (!Platform.isWindows) return;
     final now = DateTime.now();

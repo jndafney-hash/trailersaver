@@ -9,6 +9,7 @@ import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
 import '../../platform/android_bridge.dart';
+import '../../platform/window.dart';
 import '../../platform/idle_watcher.dart';
 import '../../platform/monitors.dart';
 import '../../platform/windows_screensaver.dart';
@@ -75,6 +76,9 @@ class SettingsScreen extends StatefulWidget {
   /// Controller commands; the real controller unless a test says otherwise.
   final Stream<MenuCommand>? commands;
 
+  /// Fill the screen without a title bar (off in tests).
+  final bool fillScreen;
+
   const SettingsScreen({
     super.key,
     required this.initial,
@@ -98,6 +102,7 @@ class SettingsScreen extends StatefulWidget {
     this.onFindEsde,
     this.error,
     this.commands,
+    this.fillScreen = true,
   });
 
   @override
@@ -165,6 +170,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   void initState() {
     super.initState();
     _shell.push(_home());
+    if (widget.fillScreen) AppWindow.menuFullScreen();
     widget.listMonitors().then((m) {
       _allMonitors = m;
       _shell.refresh();
@@ -277,6 +283,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     _accent = accent ?? _accent;
     _mode = mode ?? _mode;
     widget.onAppearanceChanged(_current);
+  }
+
+  /// Ⓑ on the home screen (or the Close tile): there's no title bar to
+  /// close the window with.
+  void _askClose() {
+    if (_android) return;
+    _shell.push(
+      confirmPage(
+        shell: _shell,
+        title: 'Close TrailerSaver?',
+        text: 'The screensaver and idle timer keep working when TrailerSaver is closed.',
+        yes: 'Close',
+        onYes: AppWindow.quit,
+      ),
+    );
   }
 
   bool get _canStart => _esdeFound || widget.winhancedFound || _current.hasSteamAccount;
@@ -547,6 +568,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     listenable: Listenable.merge([widget.updates, widget.favorites]),
     text: () => widget.error == null ? '' : '⚠ ${widget.error}',
     keys: () => {MenuKey.start: MenuAction('Play trailers', _start)},
+    onBack: _askClose,
     items: () {
       final update = widget.updates.available;
       final showUpdate =
@@ -675,6 +697,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           _troubleshootingPage,
           color: Colors.redAccent,
         ),
+        if (!_android)
+          MenuItem(
+            'Close',
+            detail: 'Close TrailerSaver',
+            icon: Icons.power_settings_new_rounded,
+            iconColor: Colors.grey,
+            cells: 1,
+            onSelect: _askClose,
+          ),
         _section(
           'Updates',
           Icons.system_update_alt_rounded,

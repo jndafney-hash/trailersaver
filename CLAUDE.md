@@ -335,6 +335,15 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   2), fits 1280×800 without scrolling. Systems, favorites and choice lists
   (`_choice` → tiles, accent colours shown in colour) are tiles too; pages
   of settings stay big rows (like App Shortcuts' edit page).
+- Build 73 (user's photo of 72: D-pad did nothing; title bar on top, bottom
+  bar off screen): menus read the controller with `platform/xinput_menu.dart`,
+  a port of App Shortcuts' `Pad` (XInputGetState every 15 ms, all 4 pads as
+  one, waits for all buttons released first, repeat 400/90 ms, LB/RB =
+  page up/down, only while `AppWindow.isInFront()`); `ControllerInput.menu()`
+  uses it on Windows, the gamepads plugin elsewhere/if no DLL. Log: "Menu:
+  controller found (XInput)". Keys go through `HardwareKeyboard` handlers
+  (no focus needed). Settings call `AppWindow.menuFullScreen()` (no title
+  bar, not always-on-top); home Ⓑ / "Close" tile asks, then quits.
 - (Older, now only the offline screen) `ui/controller_navigation.dart` turns controller input
   (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
   hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's

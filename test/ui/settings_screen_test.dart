@@ -66,6 +66,7 @@ void main() {
           onInstallUpdate: () async {},
           onScreensChanged: (s) async => screens = s,
           commands: pad.stream,
+          fillScreen: false,
           listMonitors: () async => const [
             Monitor(id: 'D1', primary: true, bounds: Rect.fromLTWH(0, 0, 2560, 1440)),
             Monitor(id: 'D2', primary: false, bounds: Rect.fromLTWH(2560, 0, 1920, 1080)),
