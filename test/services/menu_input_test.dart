@@ -10,6 +10,8 @@ void main() {
     expect(MenuInput.forButton(GamepadButton.a), MenuCommand.activate);
     expect(MenuInput.forButton(GamepadButton.b), MenuCommand.back);
     expect(MenuInput.forButton(GamepadButton.start), MenuCommand.start);
+    expect(MenuInput.forButton(GamepadButton.y), MenuCommand.actions);
+    expect(MenuInput.keyFor(MenuCommand.actions)!.$2, LogicalKeyboardKey.contextMenu);
     expect(MenuInput.forButton(GamepadButton.leftTrigger), isNull);
     expect(MenuInput.forButton(GamepadButton.rightBumper), MenuCommand.nextSection);
     expect(MenuInput.keyFor(MenuCommand.nextSection), isNull);

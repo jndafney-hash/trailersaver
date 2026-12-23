@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../controller_navigation.dart';
 import '../../core/app_version.dart';
 import '../../core/models/store.dart';
 import '../../core/result.dart';
@@ -18,12 +18,11 @@ import '../../services/offline_sync.dart';
 import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
+import '../controller_navigation.dart';
 import 'offline_screen.dart';
 import '../../platform/app_home.dart';
 import '../../platform/winhanced_links.dart';
 import '../../services/app_log.dart';
-
-import 'package:flutter/services.dart';
 
 /// First-run and settings screen.
 class SettingsScreen extends StatefulWidget {
@@ -379,18 +378,159 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _changes.dispose();
     _apiKey.dispose();
     _steamId.dispose();
     _esdePath.dispose();
     super.dispose();
   }
 
+  /// Bumped on every change, so open category pages redraw too.
+  final _changes = ValueNotifier(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _changes.value++;
+  }
+
+  void _openTrailers() => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => OfflineScreen(
+        sync: widget.offlineSync,
+        onDownloadNow: () => widget.onDownloadNow(_current),
+      ),
+    ),
+  );
+
+  void _openSection(_Section section) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => _SectionPage(title: section.title, changes: _changes, build: section.build),
+    ),
+  );
+
+  Widget _heading(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.only(top: 24, bottom: 8),
+    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+  );
+
+  /// The categories on the main page, in order. Each opens its own page.
+  List<_Section> get _sections {
+    final store = widget.offlineSync.store;
+    return [
+      _Section(
+        Icons.video_library_outlined,
+        'Library',
+        [
+          _android
+              ? (_esdeFound ? 'ES-DE' : 'ES-DE not found yet')
+              : widget.winhancedFound
+              ? 'Winhanced'
+              : _current.hasSteamAccount
+              ? 'Steam account'
+              : 'Not set up yet',
+          'Show ${_showGames.label.toLowerCase()}',
+        ].join(' · '),
+        _library,
+      ),
+      _Section(
+        Icons.sports_esports_outlined,
+        'Systems',
+        _disabledStores.isEmpty
+            ? 'All stores and systems play'
+            : '${_disabledStores.length} switched off',
+        _systems,
+      ),
+      _Section(
+        Icons.star_outline_rounded,
+        'Favorites',
+        '${widget.favorites.items.length} starred'
+            '${_favoritesOnly ? ' · playing favorites only' : ''}',
+        _favoritesPage,
+      ),
+      _Section(
+        Icons.visibility_off_outlined,
+        'Hidden games',
+        widget.offlineSync.hidden.items.isEmpty
+            ? 'Games you never want to see'
+            : '${widget.offlineSync.hidden.items.length} hidden',
+        _hiddenPage,
+      ),
+      _Section(
+        Icons.download_for_offline_outlined,
+        'Offline mode',
+        _offlineMode == OfflineMode.off
+            ? 'Off'
+            : '${_offlineMode.label} · ${store.count} saved · ${formatBytes(store.totalBytes)}',
+        _offline,
+      ),
+      _Section(
+        Icons.key_outlined,
+        widget.winhancedFound ? 'Steam account (optional)' : 'Steam account',
+        _current.hasSteamAccount ? 'Set' : 'Not set',
+        _steam,
+      ),
+      _Section(
+        Icons.palette_outlined,
+        'Appearance',
+        '${_mode.label} · ${_accent.label}',
+        _appearance,
+      ),
+      _Section(
+        Icons.monitor_outlined,
+        'Screens',
+        '${_monitors.length <= 1 ? 'One monitor' : '${_monitors.length} monitors'} · '
+            '${_fillScreen ? 'fill the screen' : 'whole picture'}',
+        _screens,
+      ),
+      _Section(
+        Icons.volume_up_outlined,
+        'Sound',
+        _soundOn ? 'On · ${_volume.round()}%' : 'Off',
+        _sound,
+      ),
+      _Section(
+        Icons.timer_outlined,
+        'Play time',
+        _playMinutes == 0 ? 'No limit' : 'Stop after $_playMinutes min',
+        _playTime,
+      ),
+      _Section(Icons.battery_saver_outlined, 'Battery saver', switch (_batterySaver) {
+        'on' => 'Always',
+        'off' => 'Never',
+        _ => 'When unplugged',
+      }, _battery),
+      if (_android)
+        _Section(
+          Icons.bedtime_outlined,
+          'Screensaver',
+          'Start TrailerSaver when idle',
+          _androidSaver,
+        )
+      else if (WindowsScreensaver.isSupported)
+        _Section(
+          Icons.bedtime_outlined,
+          'Screensaver',
+          _idleWatcher
+              ? 'Idle timer on · after $_screensaverMinutes min'
+              : 'Start TrailerSaver when idle',
+          _windowsSaver,
+        ),
+      _Section(
+        Icons.build_outlined,
+        'Troubleshooting',
+        'Playback log${WinhancedLinks.isSupported && widget.winhancedFound ? ', Winhanced links' : ''}',
+        _troubleshooting,
+      ),
+      _Section(Icons.system_update_outlined, 'Updates', 'Installed: ${AppVersion.label}', _updates),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // Each heading starts a section that opens and closes (see _sectionize).
-    Widget heading(String text) => _Heading(text);
-
     return Scaffold(
       body: Center(
         child: SingleChildScrollView(
@@ -399,14 +539,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             constraints: const BoxConstraints(maxWidth: 600),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _sectionize([
+              children: [
                 Text('TrailerSaver', style: theme.textTheme.displaySmall),
                 const SizedBox(height: 8),
                 Text(
                   'Plays trailers of the games you own. Enter / Ⓐ / click plays the game '
                   'on screen, ◀ ▶ (arrows or D-pad) browse, Ⓨ or F adds a favorite, '
                   'any other key or button stops. In this menu a controller works too: D-pad to '
-                  'move, Ⓐ to choose, Ⓑ to go back, LB / RB to jump between sections, '
+                  'move, Ⓐ to choose, Ⓑ to go back, LB / RB to jump between categories, '
                   '☰ Start to play.',
                   style: theme.textTheme.bodyMedium,
                 ),
@@ -434,579 +574,728 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   onPressed: _start,
                 ),
-
-                // ── Library ──────────────────────────────────────────────
-                heading('Library'),
-                if (_android)
-                  _EsdeSection(
-                    found: _esdeFound,
-                    esdeFolder: widget.esdeFolder,
-                    romFolder: widget.romFolder,
-                    path: _esdePath,
-                    onFind: () async {
-                      final found = await widget.onFindEsde?.call(_current) ?? false;
-                      if (!mounted) return;
-                      setState(() => _esdeFound = found);
-                      _toast(
-                        found
-                            ? 'ES-DE found. Press Start to play.'
-                            : 'ES-DE still not found. Check file access and the folder.',
-                      );
-                    },
-                  )
-                else
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      widget.winhancedFound ? Icons.check_circle : Icons.info_outline,
-                      color: widget.winhancedFound ? Colors.green : null,
-                    ),
-                    title: Text(
-                      widget.winhancedFound
-                          ? 'Using your Winhanced library'
-                          : 'Winhanced not found on this PC',
-                    ),
-                    subtitle: Text(
-                      widget.winhancedFound
-                          ? 'Every store Winhanced knows about. Read-only: TrailerSaver never changes it.'
-                          : 'Enter a Steam account below to use your Steam library instead.',
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                Text('Show games', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 8),
-                SegmentedButton<ShowGames>(
-                  segments: [
-                    for (final m in ShowGames.values) ButtonSegment(value: m, label: Text(m.label)),
-                  ],
-                  selected: {_showGames},
-                  onSelectionChanged: (v) => setState(() => _showGames = v.first),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${_showGames.hint}. Games that aren\'t installed are tagged; Ⓐ opens their '
-                  'install page. Switch any time during trailers with D-pad up/down.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 8),
-
-                // ── Systems ──────────────────────────────────────────────
-                heading('Systems'),
-                Text(
-                  'Choose which stores and systems play trailers.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                FutureBuilder<Map<Store, int>>(
-                  future: _counts,
-                  builder: (context, snap) {
-                    final counts = snap.data ?? const <Store, int>{};
-                    final stores = widget.winhancedFound && counts.isNotEmpty
-                        ? Store.values.where(counts.containsKey).toList()
-                        : Store.values;
-                    return Column(
-                      children: [
-                        for (final store in stores)
-                          SwitchListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              counts[store] == null
-                                  ? store.label
-                                  : '${store.label}  (${counts[store]})',
-                            ),
-                            subtitle: store == Store.playstation
-                                ? const Text(
-                                    'Plays on your PS5: Enter / Ⓐ opens Winhanced '
-                                    'to start Remote Play',
-                                  )
-                                : store == Store.emulated
-                                ? Text(
-                                    _android
-                                        ? 'Games from ES-DE that have downloaded videos'
-                                        : 'Trailers need downloaded videos (ES-DE), coming later',
-                                  )
-                                : null,
-                            value: !_disabledStores.contains(store),
-                            onChanged: (on) => setState(() {
-                              _disabledStores = {..._disabledStores};
-                              on ? _disabledStores.remove(store) : _disabledStores.add(store);
-                            }),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-
-                // ── Favorites ───────────────────────────────────────────
-                heading('Favorites'),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Favorites only'),
-                  subtitle: const Text('Play only trailers you starred with Ⓨ or F.'),
-                  value: _favoritesOnly,
-                  onChanged: (v) => setState(() => _favoritesOnly = v),
-                ),
+                const SizedBox(height: 24),
+                // Redraw the summaries when lists or saved trailers change.
                 ListenableBuilder(
-                  listenable: widget.favorites,
-                  builder: (context, _) {
-                    final items = widget.favorites.items;
-                    if (items.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Text('No favorites yet. Press Ⓨ (or F) while a trailer plays.'),
-                      );
-                    }
-                    return Card(
-                      child: Column(
-                        children: [
-                          for (final f in items)
-                            ListTile(
-                              dense: true,
-                              leading: const Icon(Icons.star_rounded, color: Colors.amber),
-                              title: Text(f.title),
-                              subtitle: Text(f.system),
-                              trailing: IconButton(
-                                tooltip: 'Remove from favorites',
-                                icon: const Icon(Icons.close),
-                                onPressed: () => widget.favorites.remove(f.key),
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-
-                // ── Offline mode ─────────────────────────────────────────
-                heading('Offline mode'),
-                Text(
-                  'Keep trailers on this PC so they play without internet. '
-                  'They save in the background while TrailerSaver plays, or '
-                  'press "Download now".',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 12),
-                SegmentedButton<OfflineMode>(
-                  segments: [
-                    for (final m in OfflineMode.values)
-                      ButtonSegment(value: m, label: Text(m.label)),
-                  ],
-                  selected: {_offlineMode},
-                  onSelectionChanged: (s) => _setOffline(mode: s.first),
-                ),
-                if (_offlineMode != OfflineMode.off) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Quality')),
-                      SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(value: true, label: Text('HD')),
-                          ButtonSegment(value: false, label: Text('Smaller')),
-                        ],
-                        selected: {_offlineHd},
-                        onSelectionChanged: (s) => _setOffline(hd: s.first),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    _offlineHd
-                        ? 'Best picture. Roughly 50–150 MB per trailer.'
-                        : 'About 480p. Roughly 10–30 MB per trailer, so many more fit.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Storage limit')),
-                      DropdownButton<int>(
-                        value: _offlineLimitGb,
-                        items: [
-                          for (final gb in const [1, 2, 5, 10, 20, 50, 100])
-                            DropdownMenuItem(value: gb, child: Text('$gb GB')),
-                          const DropdownMenuItem(value: 0, child: Text('No limit')),
-                        ],
-                        onChanged: (v) => _setOffline(limitGb: v ?? 10),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 8),
-                _OfflineStatus(
-                  sync: widget.offlineSync,
-                  limitGb: _offlineMode == OfflineMode.off ? null : _offlineLimitGb,
-                  onDownloadNow: _offlineMode == OfflineMode.off
-                      ? null
-                      : () => widget.onDownloadNow(_current),
-                  onWipe: _confirmWipe,
-                  onOpen: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => OfflineScreen(
-                        sync: widget.offlineSync,
-                        onDownloadNow: _offlineMode == OfflineMode.off
-                            ? null
-                            : () => widget.onDownloadNow(_current),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // ── Steam account (optional) ─────────────────────────────
-                heading(widget.winhancedFound ? 'Steam account (optional)' : 'Steam account'),
-                Text(
-                  widget.winhancedFound
-                      ? 'Only used if the Winhanced library can\'t be read.'
-                      : 'Needed to load your Steam games.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _apiKey,
-                  obscureText: _hideKey,
-                  decoration: InputDecoration(
-                    labelText: 'Steam Web API key',
-                    helperText: 'Get one at steamcommunity.com/dev/apikey',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      tooltip: _hideKey ? 'Show' : 'Hide',
-                      icon: Icon(_hideKey ? Icons.visibility : Icons.visibility_off),
-                      onPressed: () => setState(() => _hideKey = !_hideKey),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _steamId,
-                  decoration: const InputDecoration(
-                    labelText: 'Steam ID or profile URL',
-                    helperText:
-                        'e.g. 76561198000000000 or steamcommunity.com/id/yourname. '
-                        'Your profile\'s "Game details" must be Public.',
-                    helperMaxLines: 2,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-
-                // ── Appearance ───────────────────────────────────────────
-                heading('Appearance'),
-                SegmentedButton<AppearanceMode>(
-                  segments: [
-                    for (final m in AppearanceMode.values)
-                      ButtonSegment(value: m, label: Text(m.label)),
-                  ],
-                  selected: {_mode},
-                  onSelectionChanged: (s) => _setAppearance(mode: s.first),
-                ),
-                const SizedBox(height: 16),
-                Text('Accent color', style: theme.textTheme.bodyMedium),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    for (final a in AccentColor.values)
-                      Tooltip(
-                        message: a.label,
-                        child: InkResponse(
-                          onTap: () => _setAppearance(accent: a),
-                          radius: 24,
-                          child: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: a.color,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                width: 3,
-                                color: a == _accent
-                                    ? theme.colorScheme.onSurface
-                                    : Colors.transparent,
-                              ),
-                            ),
-                            child: a == _accent
-                                ? const Icon(Icons.check, color: Colors.white)
-                                : null,
-                          ),
+                  listenable: Listenable.merge([
+                    widget.favorites,
+                    widget.offlineSync.hidden,
+                    widget.offlineSync.store,
+                  ]),
+                  builder: (context, _) => Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        _SectionTile(
+                          icon: Icons.list_alt,
+                          title: 'All trailers',
+                          subtitle: 'Search games, retry downloads, delete or hide trailers',
+                          onTap: _openTrailers,
                         ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Also used for the game name card on trailers.',
-                  style: theme.textTheme.bodySmall,
-                ),
-
-                // ── Screens ──────────────────────────────────────────────
-                heading('Screens'),
-                if (!_android)
-                  FutureBuilder<List<Monitor>>(
-                    future: _allMonitors,
-                    builder: (context, snap) {
-                      final all = snap.data ?? const <Monitor>[];
-                      if (all.length < 2) {
-                        return Text(
-                          snap.connectionState == ConnectionState.done
-                              ? 'Trailers play on your monitor. Connect another and they can '
-                                    'play on both.'
-                              : 'Looking for monitors…',
-                          style: theme.textTheme.bodyMedium,
-                        );
-                      }
-                      final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'Play trailers on these monitors. Each one shows its own '
-                            'trailer; stopping one stops them all.',
-                            style: theme.textTheme.bodyMedium,
+                        for (final s in _sections)
+                          _SectionTile(
+                            icon: s.icon,
+                            title: s.title,
+                            subtitle: s.summary,
+                            onTap: () => _openSection(s),
                           ),
-                          for (final (i, m) in all.indexed)
-                            SwitchListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              secondary: const Icon(Icons.monitor),
-                              title: Text(m.label(i)),
-                              value: on.contains(m.id),
-                              onChanged: (v) => _setMonitor(all, m, v),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Fill the screen'),
-                  subtitle: Text(
-                    _fillScreen
-                        ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
-                              '(e.g. ultrawide), its edges are cropped.'
-                        : 'Off: the whole trailer is shown, with black bars if needed.',
-                  ),
-                  value: _fillScreen,
-                  onChanged: (v) {
-                    setState(() => _fillScreen = v);
-                    widget.onScreensChanged(_current);
-                  },
-                ),
-
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Skip trailer openings: start each trailer a few seconds in, '
-                        'past logos and black screens.',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    DropdownButton<int>(
-                      value: _skipIntro,
-                      items: [
-                        const DropdownMenuItem(value: 0, child: Text('Off')),
-                        for (final sec in const [3, 5, 8, 12])
-                          DropdownMenuItem(value: sec, child: Text('$sec s')),
                       ],
-                      onChanged: (v) => setState(() => _skipIntro = v ?? 0),
                     ),
-                  ],
+                  ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-                // ── Sound ────────────────────────────────────────────────
-                heading('Sound'),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Play trailer sound'),
-                  subtitle: const Text('Off by default'),
-                  value: _soundOn,
-                  onChanged: (v) => setState(() => _soundOn = v),
-                ),
-                Row(
-                  children: [
-                    const Icon(Icons.volume_down),
-                    Expanded(
-                      child: Slider(
-                        value: _volume,
-                        max: 100,
-                        divisions: 20,
-                        label: '${_volume.round()}%',
-                        onChanged: _soundOn ? (v) => setState(() => _volume = v) : null,
-                      ),
-                    ),
-                    const Icon(Icons.volume_up),
-                  ],
-                ),
+  // ── Library ──────────────────────────────────────────────────────────
+  List<Widget> _library(BuildContext context) => [
+    if (_android)
+      _EsdeSection(
+        found: _esdeFound,
+        esdeFolder: widget.esdeFolder,
+        romFolder: widget.romFolder,
+        path: _esdePath,
+        onFind: () async {
+          final found = await widget.onFindEsde?.call(_current) ?? false;
+          if (!mounted) return;
+          setState(() => _esdeFound = found);
+          _toast(
+            found
+                ? 'ES-DE found. Press Start to play.'
+                : 'ES-DE still not found. Check file access and the folder.',
+          );
+        },
+      )
+    else
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          widget.winhancedFound ? Icons.check_circle : Icons.info_outline,
+          color: widget.winhancedFound ? Colors.green : null,
+        ),
+        title: Text(
+          widget.winhancedFound ? 'Using your Winhanced library' : 'Winhanced not found on this PC',
+        ),
+        subtitle: Text(
+          widget.winhancedFound
+              ? 'Every store Winhanced knows about. Read-only: TrailerSaver never changes it.'
+              : 'Enter a Steam account under "Steam account" to use your Steam library instead.',
+        ),
+      ),
+    const SizedBox(height: 8),
+    Text('Show games', style: Theme.of(context).textTheme.titleMedium),
+    const SizedBox(height: 8),
+    SegmentedButton<ShowGames>(
+      segments: [for (final m in ShowGames.values) ButtonSegment(value: m, label: Text(m.label))],
+      selected: {_showGames},
+      onSelectionChanged: (v) => setState(() => _showGames = v.first),
+    ),
+    const SizedBox(height: 6),
+    Text(
+      '${_showGames.hint}. Games that aren\'t installed are tagged; Ⓐ opens their '
+      'install page. Switch any time during trailers with D-pad up/down.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    const SizedBox(height: 16),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: () async {
+          await widget.onClearCache();
+          if (mounted) _toast('Cache cleared. Trailers will be looked up again on the next start.');
+        },
+        child: const Text('Refresh trailers (clear cache)'),
+      ),
+    ),
+  ];
 
-                // ── Play time ────────────────────────────────────────────
-                heading('Play time'),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Stop trailers after this long. The screen then goes '
-                        'black so your monitor can switch off as usual.',
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    DropdownButton<int>(
-                      value: _playMinutes,
-                      items: [
-                        const DropdownMenuItem(value: 0, child: Text('No limit')),
-                        for (final m in const [5, 10, 15, 30, 45, 60, 90, 120])
-                          DropdownMenuItem(value: m, child: Text('$m min')),
-                      ],
-                      onChanged: (v) => setState(() => _playMinutes = v ?? 0),
-                    ),
-                  ],
+  // ── Systems ──────────────────────────────────────────────────────────
+  List<Widget> _systems(BuildContext context) => [
+    Text(
+      'Choose which stores and systems play trailers.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    FutureBuilder<Map<Store, int>>(
+      future: _counts,
+      builder: (context, snap) {
+        final counts = snap.data ?? const <Store, int>{};
+        final stores = widget.winhancedFound && counts.isNotEmpty
+            ? Store.values.where(counts.containsKey).toList()
+            : Store.values;
+        return Column(
+          children: [
+            for (final store in stores)
+              SwitchListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  counts[store] == null ? store.label : '${store.label}  (${counts[store]})',
                 ),
+                subtitle: store == Store.playstation
+                    ? const Text(
+                        'Plays on your PS5: Enter / Ⓐ opens Winhanced to start Remote Play',
+                      )
+                    : store == Store.emulated
+                    ? Text(
+                        _android
+                            ? 'Games from ES-DE that have downloaded videos'
+                            : 'Trailers need downloaded videos (ES-DE), coming later',
+                      )
+                    : null,
+                value: !_disabledStores.contains(store),
+                onChanged: (on) => setState(() {
+                  _disabledStores = {..._disabledStores};
+                  on ? _disabledStores.remove(store) : _disabledStores.add(store);
+                }),
+              ),
+          ],
+        );
+      },
+    ),
+  ];
 
-                // ── Battery ──────────────────────────────────────────────
-                heading('Battery saver'),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'auto', label: Text('When unplugged')),
-                    ButtonSegment(value: 'on', label: Text('Always')),
-                    ButtonSegment(value: 'off', label: Text('Never')),
-                  ],
-                  selected: {_batterySaver},
-                  onSelectionChanged: (s) {
-                    setState(() => _batterySaver = s.first);
-                    widget.onScreensChanged(_current);
-                  },
+  // ── Favorites ────────────────────────────────────────────────────────
+  List<Widget> _favoritesPage(BuildContext context) => [
+    SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Favorites only'),
+      subtitle: const Text('Play only trailers you starred with Ⓨ or F.'),
+      value: _favoritesOnly,
+      onChanged: (v) => setState(() => _favoritesOnly = v),
+    ),
+    _GameList(
+      list: widget.favorites,
+      icon: const Icon(Icons.star_rounded, color: Colors.amber),
+      empty: 'No favorites yet. Press Ⓨ (or F) while a trailer plays.',
+      removeLabel: 'Remove from favorites',
+      removeIcon: Icons.close,
+    ),
+  ];
+
+  // ── Hidden games ─────────────────────────────────────────────────────
+  List<Widget> _hiddenPage(BuildContext context) => [
+    Text(
+      'Hidden games never play. Hiding doesn\'t delete a saved trailer, and deleting a '
+      'trailer doesn\'t hide the game: do either in "All trailers".',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    const SizedBox(height: 12),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: FilledButton.tonalIcon(
+        icon: const Icon(Icons.search),
+        label: const Text('Find games to hide'),
+        onPressed: _openTrailers,
+      ),
+    ),
+    const SizedBox(height: 12),
+    _GameList(
+      list: widget.offlineSync.hidden,
+      icon: const Icon(Icons.visibility_off_outlined),
+      empty: 'No hidden games.',
+      removeLabel: 'Unhide (play again)',
+      removeIcon: Icons.visibility,
+    ),
+  ];
+
+  // ── Offline mode ─────────────────────────────────────────────────────
+  List<Widget> _offline(BuildContext context) {
+    final theme = Theme.of(context);
+    return [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          icon: const Icon(Icons.list_alt),
+          label: const Text('See all trailers'),
+          onPressed: _openTrailers,
+        ),
+      ),
+      const SizedBox(height: 16),
+      Text(
+        'Keep trailers on this PC so they play without internet. '
+        'They save in the background while TrailerSaver plays, or '
+        'press "Download now".',
+        style: theme.textTheme.bodyMedium,
+      ),
+      const SizedBox(height: 12),
+      SegmentedButton<OfflineMode>(
+        segments: [
+          for (final m in OfflineMode.values) ButtonSegment(value: m, label: Text(m.label)),
+        ],
+        selected: {_offlineMode},
+        onSelectionChanged: (s) => _setOffline(mode: s.first),
+      ),
+      if (_offlineMode != OfflineMode.off) ...[
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Expanded(child: Text('Quality')),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: true, label: Text('HD')),
+                ButtonSegment(value: false, label: Text('Smaller')),
+              ],
+              selected: {_offlineHd},
+              onSelectionChanged: (s) => _setOffline(hd: s.first),
+            ),
+          ],
+        ),
+        Text(
+          _offlineHd
+              ? 'Best picture. Roughly 50–150 MB per trailer.'
+              : 'About 480p. Roughly 10–30 MB per trailer, so many more fit.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const Expanded(child: Text('Storage limit')),
+            DropdownButton<int>(
+              value: _offlineLimitGb,
+              items: [
+                for (final gb in const [1, 2, 5, 10, 20, 50, 100])
+                  DropdownMenuItem(value: gb, child: Text('$gb GB')),
+                const DropdownMenuItem(value: 0, child: Text('No limit')),
+              ],
+              onChanged: (v) => _setOffline(limitGb: v ?? 10),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 8),
+      _OfflineStatus(
+        sync: widget.offlineSync,
+        limitGb: _offlineMode == OfflineMode.off ? null : _offlineLimitGb,
+        onDownloadNow: _offlineMode == OfflineMode.off
+            ? null
+            : () => widget.onDownloadNow(_current),
+        onWipe: _confirmWipe,
+      ),
+    ];
+  }
+
+  // ── Steam account ────────────────────────────────────────────────────
+  List<Widget> _steam(BuildContext context) => [
+    Text(
+      widget.winhancedFound
+          ? 'Only used if the Winhanced library can\'t be read.'
+          : 'Needed to load your Steam games.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    const SizedBox(height: 12),
+    TextField(
+      controller: _apiKey,
+      obscureText: _hideKey,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: 'Steam Web API key',
+        helperText: 'Get one at steamcommunity.com/dev/apikey',
+        border: const OutlineInputBorder(),
+        suffixIcon: IconButton(
+          tooltip: _hideKey ? 'Show' : 'Hide',
+          icon: Icon(_hideKey ? Icons.visibility : Icons.visibility_off),
+          onPressed: () => setState(() => _hideKey = !_hideKey),
+        ),
+      ),
+    ),
+    const SizedBox(height: 16),
+    TextField(
+      controller: _steamId,
+      onChanged: (_) => setState(() {}),
+      decoration: const InputDecoration(
+        labelText: 'Steam ID or profile URL',
+        helperText:
+            'e.g. 76561198000000000 or steamcommunity.com/id/yourname. '
+            'Your profile\'s "Game details" must be Public.',
+        helperMaxLines: 2,
+        border: OutlineInputBorder(),
+      ),
+    ),
+  ];
+
+  // ── Appearance ───────────────────────────────────────────────────────
+  List<Widget> _appearance(BuildContext context) {
+    final theme = Theme.of(context);
+    return [
+      SegmentedButton<AppearanceMode>(
+        segments: [
+          for (final m in AppearanceMode.values) ButtonSegment(value: m, label: Text(m.label)),
+        ],
+        selected: {_mode},
+        onSelectionChanged: (s) => _setAppearance(mode: s.first),
+      ),
+      const SizedBox(height: 16),
+      Text('Accent color', style: theme.textTheme.bodyMedium),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (final a in AccentColor.values)
+            Tooltip(
+              message: a.label,
+              child: InkResponse(
+                onTap: () => _setAppearance(accent: a),
+                radius: 24,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: a.color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      width: 3,
+                      color: a == _accent ? theme.colorScheme.onSurface : Colors.transparent,
+                    ),
+                  ),
+                  child: a == _accent ? const Icon(Icons.check, color: Colors.white) : null,
                 ),
-                const SizedBox(height: 8),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text('Also used for the game name card on trailers.', style: theme.textTheme.bodySmall),
+    ];
+  }
+
+  // ── Screens ──────────────────────────────────────────────────────────
+  List<Widget> _screens(BuildContext context) {
+    final theme = Theme.of(context);
+    return [
+      if (!_android)
+        FutureBuilder<List<Monitor>>(
+          future: _allMonitors,
+          builder: (context, snap) {
+            final all = snap.data ?? const <Monitor>[];
+            if (all.length < 2) {
+              return Text(
+                snap.connectionState == ConnectionState.done
+                    ? 'Trailers play on your monitor. Connect another and they can play on both.'
+                    : 'Looking for monitors…',
+                style: theme.textTheme.bodyMedium,
+              );
+            }
+            final on = Monitors.pick(all, _monitors).map((m) => m.id).toSet();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Text(
-                  'Uses less power: plays trailers at lower quality, and pauses '
-                  'offline downloads and looking up new trailers. On a desktop PC '
-                  '"When unplugged" never kicks in.',
-                  style: theme.textTheme.bodySmall,
-                ),
-
-                // ── Android screensaver ──────────────────────────────────
-                if (_android) ...[
-                  heading('Screensaver'),
-                  _AndroidScreensaverSection(toast: _toast),
-                ],
-
-                // ── Windows screensaver ──────────────────────────────────
-                if (WindowsScreensaver.isSupported) ...[
-                  heading('Windows screensaver'),
-                  Text(
-                    'Start TrailerSaver automatically when the PC is idle. '
-                    'Keep this folder where it is: Windows runs the app from here.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Text('Start after'),
-                      const SizedBox(width: 12),
-                      DropdownButton<int>(
-                        value: _screensaverMinutes,
-                        items: [
-                          for (final m in const [1, 2, 3, 5, 10, 15, 20, 30, 45, 60])
-                            DropdownMenuItem(value: m, child: Text('$m min')),
-                        ],
-                        onChanged: (v) {
-                          setState(() => _screensaverMinutes = v ?? 5);
-                          // The idle timer reads it from saved settings.
-                          if (_idleWatcher) widget.onScreensChanged(_current);
-                        },
-                      ),
-                    ],
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Start over Winhanced and Xbox mode'),
-                    subtitle: const Text(
-                      'Starts the trailers by itself after the time above with no controller, '
-                      'keyboard or mouse use, even over Winhanced or Xbox mode (where '
-                      'Windows\' own screensaver never starts). Using the controller counts '
-                      'as activity and resets the timer. Does not start while a game is in '
-                      'front. Runs quietly in the background from sign-in; nothing needs to '
-                      'stay open.',
-                    ),
-                    value: _idleWatcher,
-                    onChanged: _setIdleWatcher,
-                  ),
-                  if (_idleWatcher) const _IdleStatus(),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.tonalIcon(
-                        icon: const Icon(Icons.desktop_windows),
-                        label: const Text('Use as my screensaver'),
-                        onPressed: _installScreensaver,
-                      ),
-                      OutlinedButton(
-                        onPressed: _disableScreensaver,
-                        child: const Text('Turn screensaver off'),
-                      ),
-                      TextButton(
-                        onPressed: WindowsScreensaver.openWindowsSettings,
-                        child: const Text('Open Windows screensaver settings'),
-                      ),
-                    ],
-                  ),
-                ],
-
-                const SizedBox(height: 32),
-                TextButton(
-                  onPressed: () async {
-                    await widget.onClearCache();
-                    if (context.mounted) {
-                      _toast('Cache cleared. Trailers will be looked up again on the next start.');
-                    }
-                  },
-                  child: const Text('Refresh trailers (clear cache)'),
-                ),
-
-                // ── Troubleshooting ──────────────────────────────────────
-                heading('Troubleshooting'),
-                Text(
-                  'What TrailerSaver did lately: which trailers it tried, whether they '
-                  'played, and why any were skipped. Copy it to send it along with a problem.',
+                  'Play trailers on these monitors. Each one shows its own '
+                  'trailer; stopping one stops them all.',
                   style: theme.textTheme.bodyMedium,
                 ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.receipt_long),
-                  label: const Text('Show playback log'),
-                  onPressed: () => _showLog(context),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.videocam_off_outlined),
-                  label: const Text('Trailers that didn\'t play'),
-                  onPressed: () async {
-                    final lines = await AppLog.problems();
-                    if (!context.mounted) return;
-                    await _showText(
-                      context,
-                      'Trailers that didn\'t play',
-                      lines.isEmpty
-                          ? 'None so far. Trailers that fail from now on are listed here, '
-                                'with the reason.'
-                          : lines.join('\n\n'),
-                    );
-                  },
-                ),
-                if (WinhancedLinks.isSupported && widget.winhancedFound) ...[
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.link),
-                    label: const Text('Find Winhanced links'),
-                    onPressed: () => _findWinhancedLinks(context),
+                for (final (i, m) in all.indexed)
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.monitor),
+                    title: Text(m.label(i)),
+                    value: on.contains(m.id),
+                    onChanged: (v) => _setMonitor(all, m, v),
                   ),
-                ],
+              ],
+            );
+          },
+        ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Fill the screen'),
+        subtitle: Text(
+          _fillScreen
+              ? 'On: no black bars. If a trailer\'s shape differs from the monitor '
+                    '(e.g. ultrawide), its edges are cropped.'
+              : 'Off: the whole trailer is shown, with black bars if needed.',
+        ),
+        value: _fillScreen,
+        onChanged: (v) {
+          setState(() => _fillScreen = v);
+          widget.onScreensChanged(_current);
+        },
+      ),
+      Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Skip trailer openings: start each trailer a few seconds in, '
+              'past logos and black screens.',
+            ),
+          ),
+          const SizedBox(width: 12),
+          DropdownButton<int>(
+            value: _skipIntro,
+            items: [
+              const DropdownMenuItem(value: 0, child: Text('Off')),
+              for (final sec in const [3, 5, 8, 12])
+                DropdownMenuItem(value: sec, child: Text('$sec s')),
+            ],
+            onChanged: (v) => setState(() => _skipIntro = v ?? 0),
+          ),
+        ],
+      ),
+    ];
+  }
 
-                // ── Updates ──────────────────────────────────────────────
-                heading('Updates'),
-                _UpdatesSection(updates: widget.updates, onInstall: widget.onInstallUpdate),
-              ]),
+  // ── Sound ────────────────────────────────────────────────────────────
+  List<Widget> _sound(BuildContext context) => [
+    SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Play trailer sound'),
+      subtitle: const Text('Off by default'),
+      value: _soundOn,
+      onChanged: (v) => setState(() => _soundOn = v),
+    ),
+    Row(
+      children: [
+        const Icon(Icons.volume_down),
+        Expanded(
+          child: Slider(
+            value: _volume,
+            max: 100,
+            divisions: 20,
+            label: '${_volume.round()}%',
+            onChanged: _soundOn ? (v) => setState(() => _volume = v) : null,
+          ),
+        ),
+        const Icon(Icons.volume_up),
+      ],
+    ),
+  ];
+
+  // ── Play time ────────────────────────────────────────────────────────
+  List<Widget> _playTime(BuildContext context) => [
+    Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Stop trailers after this long. The screen then goes '
+            'black so your monitor can switch off as usual.',
+          ),
+        ),
+        const SizedBox(width: 12),
+        DropdownButton<int>(
+          value: _playMinutes,
+          items: [
+            const DropdownMenuItem(value: 0, child: Text('No limit')),
+            for (final m in const [5, 10, 15, 30, 45, 60, 90, 120])
+              DropdownMenuItem(value: m, child: Text('$m min')),
+          ],
+          onChanged: (v) => setState(() => _playMinutes = v ?? 0),
+        ),
+      ],
+    ),
+  ];
+
+  // ── Battery saver ────────────────────────────────────────────────────
+  List<Widget> _battery(BuildContext context) => [
+    SegmentedButton<String>(
+      segments: const [
+        ButtonSegment(value: 'auto', label: Text('When unplugged')),
+        ButtonSegment(value: 'on', label: Text('Always')),
+        ButtonSegment(value: 'off', label: Text('Never')),
+      ],
+      selected: {_batterySaver},
+      onSelectionChanged: (s) {
+        setState(() => _batterySaver = s.first);
+        widget.onScreensChanged(_current);
+      },
+    ),
+    const SizedBox(height: 8),
+    Text(
+      'Uses less power: plays trailers at lower quality, and pauses '
+      'offline downloads and looking up new trailers. On a desktop PC '
+      '"When unplugged" never kicks in.',
+      style: Theme.of(context).textTheme.bodySmall,
+    ),
+  ];
+
+  // ── Screensaver (Android) ────────────────────────────────────────────
+  List<Widget> _androidSaver(BuildContext context) => [_AndroidScreensaverSection(toast: _toast)];
+
+  // ── Screensaver (Windows) ────────────────────────────────────────────
+  List<Widget> _windowsSaver(BuildContext context) => [
+    Text(
+      'Start TrailerSaver automatically when the PC is idle. '
+      'Keep this folder where it is: Windows runs the app from here.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        const Text('Start after'),
+        const SizedBox(width: 12),
+        DropdownButton<int>(
+          value: _screensaverMinutes,
+          items: [
+            for (final m in const [1, 2, 3, 5, 10, 15, 20, 30, 45, 60])
+              DropdownMenuItem(value: m, child: Text('$m min')),
+          ],
+          onChanged: (v) {
+            setState(() => _screensaverMinutes = v ?? 5);
+            // The idle timer reads it from saved settings.
+            if (_idleWatcher) widget.onScreensChanged(_current);
+          },
+        ),
+      ],
+    ),
+    SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Start over Winhanced and Xbox mode'),
+      subtitle: const Text(
+        'Starts the trailers by itself after the time above with no controller, '
+        'keyboard or mouse use, even over Winhanced or Xbox mode (where '
+        'Windows\' own screensaver never starts). Using the controller counts '
+        'as activity and resets the timer. Does not start while a game is in '
+        'front. Runs quietly in the background from sign-in; nothing needs to '
+        'stay open.',
+      ),
+      value: _idleWatcher,
+      onChanged: _setIdleWatcher,
+    ),
+    if (_idleWatcher) const _IdleStatus(),
+    _heading(context, 'Windows screensaver'),
+    Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.desktop_windows),
+          label: const Text('Use as my screensaver'),
+          onPressed: _installScreensaver,
+        ),
+        OutlinedButton(onPressed: _disableScreensaver, child: const Text('Turn screensaver off')),
+        TextButton(
+          onPressed: WindowsScreensaver.openWindowsSettings,
+          child: const Text('Open Windows screensaver settings'),
+        ),
+      ],
+    ),
+  ];
+
+  // ── Troubleshooting ──────────────────────────────────────────────────
+  List<Widget> _troubleshooting(BuildContext context) => [
+    Text(
+      'What TrailerSaver did lately: which trailers it tried, whether they '
+      'played, and why any were skipped. Copy it to send it along with a problem.',
+      style: Theme.of(context).textTheme.bodyMedium,
+    ),
+    const SizedBox(height: 12),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.receipt_long),
+        label: const Text('Show playback log'),
+        onPressed: () => _showLog(context),
+      ),
+    ),
+    const SizedBox(height: 8),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        icon: const Icon(Icons.videocam_off_outlined),
+        label: const Text('Trailers that didn\'t play'),
+        onPressed: () async {
+          final lines = await AppLog.problems();
+          if (!context.mounted) return;
+          await _showText(
+            context,
+            'Trailers that didn\'t play',
+            lines.isEmpty
+                ? 'None so far. Trailers that fail from now on are listed here, '
+                      'with the reason.'
+                : lines.join('\n\n'),
+          );
+        },
+      ),
+    ),
+    if (WinhancedLinks.isSupported && widget.winhancedFound) ...[
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.link),
+          label: const Text('Find Winhanced links'),
+          onPressed: () => _findWinhancedLinks(context),
+        ),
+      ),
+    ],
+  ];
+
+  // ── Updates ──────────────────────────────────────────────────────────
+  List<Widget> _updates(BuildContext context) => [
+    _UpdatesSection(updates: widget.updates, onInstall: widget.onInstallUpdate),
+  ];
+}
+
+/// One category of the settings: its icon, title, one-line summary for
+/// the main page, and what its own page shows.
+class _Section {
+  final IconData icon;
+  final String title;
+  final String summary;
+  final List<Widget> Function(BuildContext) build;
+  const _Section(this.icon, this.title, this.summary, this.build);
+}
+
+class _SectionTile extends StatefulWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _SectionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  State<_SectionTile> createState() => _SectionTileState();
+}
+
+class _SectionTileState extends State<_SectionTile> {
+  /// For LB/RB (controller_navigation.dart).
+  final _focus = FocusNode(debugLabel: 'settings category');
+
+  @override
+  void initState() {
+    super.initState();
+    MenuSections.headers.add(_focus);
+  }
+
+  @override
+  void dispose() {
+    MenuSections.headers.remove(_focus);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    focusNode: _focus,
+    leading: Icon(widget.icon),
+    title: Text(widget.title),
+    subtitle: Text(widget.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: widget.onTap,
+  );
+}
+
+/// A settings category's own page. Redraws when [changes] ticks (the
+/// settings live in the main page), Esc / Ⓑ goes back, and the first item
+/// takes focus so a controller can start moving right away.
+class _SectionPage extends StatefulWidget {
+  final String title;
+  final Listenable changes;
+  final List<Widget> Function(BuildContext) build;
+
+  const _SectionPage({required this.title, required this.changes, required this.build});
+
+  @override
+  State<_SectionPage> createState() => _SectionPageState();
+}
+
+class _SectionPageState extends State<_SectionPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final scope = FocusScope.of(context);
+      if (scope.focusedChild == null) scope.nextFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.maybePop(context),
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          // Reached with Esc / Ⓑ; skipping it lets focus start on the content.
+          leading: const ExcludeFocus(child: BackButton()),
+          title: Text(widget.title),
+        ),
+        body: ListenableBuilder(
+          listenable: widget.changes,
+          builder: (context, _) => Align(
+            alignment: Alignment.topCenter,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(32, 16, 32, 32),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: widget.build(context),
+                ),
+              ),
             ),
           ),
         ),
@@ -1015,107 +1304,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-/// Marks where a settings section starts; [_sectionize] turns it and what
-/// follows (up to the next one) into a [_Section].
-class _Heading extends StatelessWidget {
-  final String title;
-  const _Heading(this.title);
+/// Favorites or hidden games, each with a button to take it off the list.
+class _GameList extends StatelessWidget {
+  final FavoritesStore list;
+  final Widget icon;
+  final String empty;
+  final String removeLabel;
+  final IconData removeIcon;
 
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
-}
-
-List<Widget> _sectionize(List<Widget> children) {
-  final out = <Widget>[];
-  _Heading? heading;
-  var body = <Widget>[];
-  void flush() {
-    final h = heading;
-    if (h != null) out.add(_Section(key: ValueKey(h.title), title: h.title, children: body));
-  }
-
-  for (final w in children) {
-    if (w is _Heading) {
-      flush();
-      if (heading == null) out.add(const SizedBox(height: 16));
-      heading = w;
-      body = [];
-    } else if (heading == null) {
-      out.add(w);
-    } else {
-      body.add(w);
-    }
-  }
-  flush();
-  return out;
-}
-
-/// A settings category: a full-width header that opens and closes it
-/// (closed at first, so the screen stays short; remembered while the app
-/// runs).
-class _Section extends StatefulWidget {
-  final String title;
-  final List<Widget> children;
-
-  const _Section({super.key, required this.title, required this.children});
-
-  static final _open = <String>{};
-
-  @override
-  State<_Section> createState() => _SectionState();
-}
-
-class _SectionState extends State<_Section> {
-  bool get _isOpen => _Section._open.contains(widget.title);
-
-  /// The header, for LB/RB (controller_navigation.dart).
-  final _header = FocusNode(debugLabel: 'section header');
-
-  @override
-  void initState() {
-    super.initState();
-    MenuSections.headers.add(_header);
-  }
-
-  @override
-  void dispose() {
-    MenuSections.headers.remove(_header);
-    _header.dispose();
-    super.dispose();
-  }
+  const _GameList({
+    required this.list,
+    required this.icon,
+    required this.empty,
+    required this.removeLabel,
+    required this.removeIcon,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ListTile(
-              focusNode: _header,
-              title: Text(widget.title, style: theme.textTheme.titleLarge),
-              trailing: Icon(_isOpen ? Icons.expand_less : Icons.expand_more),
-              onTap: () => setState(
-                () => _isOpen
-                    ? _Section._open.remove(widget.title)
-                    : _Section._open.add(widget.title),
-              ),
-            ),
-            if (_isOpen)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.children,
+    return ListenableBuilder(
+      listenable: list,
+      builder: (context, _) {
+        final items = list.items;
+        if (items.isEmpty) {
+          return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(empty));
+        }
+        return Card(
+          child: Column(
+            children: [
+              for (final f in items)
+                ListTile(
+                  dense: true,
+                  leading: icon,
+                  title: Text(f.title),
+                  subtitle: Text(f.system),
+                  trailing: IconButton(
+                    tooltip: removeLabel,
+                    icon: Icon(removeIcon),
+                    onPressed: () => list.remove(f.key),
+                  ),
                 ),
-              ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1129,14 +1361,12 @@ class _OfflineStatus extends StatelessWidget {
   final int? limitGb;
   final VoidCallback? onDownloadNow;
   final VoidCallback onWipe;
-  final VoidCallback onOpen;
 
   const _OfflineStatus({
     required this.sync,
     required this.limitGb,
     required this.onDownloadNow,
     required this.onWipe,
-    required this.onOpen,
   });
 
   @override
@@ -1177,15 +1407,6 @@ class _OfflineStatus extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                FilledButton.icon(
-                  icon: const Icon(Icons.list_alt),
-                  label: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 10),
-                    child: Text('See all trailers'),
-                  ),
-                  onPressed: onOpen,
-                ),
-                const SizedBox(height: 12),
                 Row(
                   children: [
                     const Icon(Icons.sd_storage_outlined),
@@ -1403,6 +1624,35 @@ class _UpdatesSection extends StatelessWidget {
                   ),
               ],
             ),
+            if (updates.readLog != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.article_outlined),
+                  label: const Text('Show update log'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Update log'),
+                      content: SingleChildScrollView(
+                        child: SelectableText(
+                          updates.readLog!(),
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          autofocus: true,
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               'Your settings, favorites and saved trailers are kept when updating.',

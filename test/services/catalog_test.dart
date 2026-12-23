@@ -169,6 +169,14 @@ void main() {
     await favs.load();
     expect(favs.entries.map((e) => e.game.id), ['3']);
 
+    final hidden = Catalog(
+      sources: [FakeSource(Ok(games))],
+      providers: [provider],
+      excludedKeys: {'epic:3'},
+    );
+    await hidden.load();
+    expect(hidden.entries.map((e) => e.game.id), isNot(contains('3')));
+
     final none = Catalog(sources: [FakeSource(Ok(games))], providers: [provider], onlyKeys: {});
     await none.load();
     expect(none.status, CatalogStatus.failed);
@@ -192,12 +200,17 @@ void main() {
   });
 
   test('battery saver stops lookups once there are enough trailers', () async {
-    final cached = {for (var i = 0; i < Catalog.enoughWhenSaving; i++) 'c$i': [t1]};
+    final cached = {
+      for (var i = 0; i < Catalog.enoughWhenSaving; i++) 'c$i': [t1],
+    };
     final provider = FakeProvider(cached, (_) => Ok([t1]));
     final c = Catalog(
-        sources: [FakeSource(Ok([for (final k in cached.keys) g(k), g('x'), g('y')]))],
-        providers: [provider],
-        holdLookups: () => true);
+      sources: [
+        FakeSource(Ok([for (final k in cached.keys) g(k), g('x'), g('y')])),
+      ],
+      providers: [provider],
+      holdLookups: () => true,
+    );
     await c.load();
     expect(provider.fetched, isEmpty);
     expect(c.entries, hasLength(Catalog.enoughWhenSaving));

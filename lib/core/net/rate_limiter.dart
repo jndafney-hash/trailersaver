@@ -9,10 +9,9 @@ class RateLimiter {
   DateTime? _next;
   Future<void> _tail = Future.value();
 
-  RateLimiter(this.interval,
-      {Future<void> Function(Duration)? sleep, DateTime Function()? now})
-      : _sleep = sleep ?? Future.delayed,
-        _now = now ?? DateTime.now;
+  RateLimiter(this.interval, {Future<void> Function(Duration)? sleep, DateTime Function()? now})
+    : _sleep = sleep ?? Future.delayed,
+      _now = now ?? DateTime.now;
 
   /// Runs [task] once its turn comes.
   Future<T> run<T>(Future<T> Function() task) {

@@ -13,15 +13,17 @@ import '../helpers.dart';
 void main() {
   group('SteamIdInput.parse', () {
     test('accepts id64, profile URLs and vanity names', () {
-      expect((SteamIdInput.parse(' 76561198000000001 ') as SteamId64).value,
-          '76561198000000001');
+      expect((SteamIdInput.parse(' 76561198000000001 ') as SteamId64).value, '76561198000000001');
       expect(
-          (SteamIdInput.parse('https://steamcommunity.com/profiles/76561198000000001/')
-                  as SteamId64)
-              .value,
-          '76561198000000001');
-      expect((SteamIdInput.parse('https://steamcommunity.com/id/gaben/') as VanityName).value,
-          'gaben');
+        (SteamIdInput.parse(
+          'https://steamcommunity.com/profiles/76561198000000001/',
+        ) as SteamId64).value,
+        '76561198000000001',
+      );
+      expect(
+        (SteamIdInput.parse('https://steamcommunity.com/id/gaben/') as VanityName).value,
+        'gaben',
+      );
       expect((SteamIdInput.parse('gaben') as VanityName).value, 'gaben');
       expect(SteamIdInput.parse('  '), isNull);
     });
@@ -40,8 +42,7 @@ void main() {
     expect(r.failureOrNull?.message, contains('Public'));
   });
 
-  test('uses cache, refreshes when stale, falls back to stale when offline',
-      () async {
+  test('uses cache, refreshes when stale, falls back to stale when offline', () async {
     final clock = FakeClock();
     final cache = await tempCache('lib', clock);
     var online = true;

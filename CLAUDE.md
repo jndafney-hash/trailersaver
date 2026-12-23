@@ -278,15 +278,22 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   by another copy), those are used; if nothing is usable the save is dropped
   (not on the deleted list) so it streams now and downloads again later:
   never hand mpv a broken `master.m3u8` (seen: Sonic Mania, build 57).
-- `ui/settings/offline_screen.dart` ("See all trailers"): progress plus
-  every game grouped by platform (`Game.systemLabel`), state from
-  `OfflineSync.items` (downloaded / downloading / waiting / failed + reason).
-  Search + check boxes → "Delete trailer" (`OfflineStore.deleteGames`, remembered
-  in `offline_deleted.json`, not downloaded again) and "Don't play" (hidden
-  list = `FavoritesStore(prefsKey: hiddenKey)`; player and downloads skip it).
-  Kept separate on purpose.
-- Settings sections are collapsible (`_sectionize` in settings_screen.dart:
-  each `heading()` starts a `_Section`).
+- `ui/settings/offline_screen.dart` ("All trailers"): progress plus
+  every known game grouped by platform (`Game.systemLabel`), state from
+  `OfflineSync.items` (downloaded / downloading / waiting / failed / deleted /
+  not saving). Search; per-game Retry on failed + "Retry failed"
+  (`OfflineSync.retry`); check boxes + action bar (Ⓨ / Menu / Delete key /
+  right-click opens the same actions as a list, for controllers).
+  "Delete trailer" (`OfflineStore.deleteGames`, remembered in
+  `offline_deleted.json`, not downloaded again; still streams) and "Hide"
+  (hidden list = `FavoritesStore(prefsKey: hiddenKey)`; Catalog
+  `excludedKeys`, player and downloads skip it; the saved file stays).
+  Kept separate on purpose. Hidden games are also listed from the hidden
+  list, since the catalog no longer yields them.
+- Settings: the main page is Start + one tile per category; each opens a
+  `_SectionPage` (content built by the main state, which bumps `_changes`
+  on every setState so open pages redraw; Esc/Ⓑ goes back; the first item
+  gets focus). Ⓨ in menus = `MenuCommand.actions` (Menu key).
 - Idle timer writes `idle_watcher.log` (app support); settings shows its last
   line when the timer isn't running. The player notes why trailers closed.
 - `services/offline_sync.dart`: one download at a time, favorites first,
@@ -312,7 +319,8 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   in reading order (`nextFocus`/`previousFocus`), not by position: Flutter's
   directional search could stop part-way down the page. At the last item,
   down scrolls the rest of the page into view, then wraps. LB/RB jump between
-  section headers (`MenuSections.headers`, registered by `_Section`). Any pad
+  `MenuSections.headers` (front screen only): category tiles on the settings
+  page, platform groups in All trailers. Any pad
   input sets highlight `alwaysTraditional` (outline shows); a tap resets it.
   Each pad command calls `AppWindow.focusIfBehind()` (≤ every 2 s): Windows
   only gives controller input to the window in front.

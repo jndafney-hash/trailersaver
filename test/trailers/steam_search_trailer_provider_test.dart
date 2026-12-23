@@ -11,12 +11,20 @@ import 'package:trailersaver/trailers/steam_store/title_match.dart';
 import '../helpers.dart';
 
 Game epic(String title) => Game(
-    sourceId: 'winhanced', id: 'e1', title: title, store: Store.epic, launch: const UriLaunch('x://'));
+  sourceId: 'winhanced',
+  id: 'e1',
+  title: title,
+  store: Store.epic,
+  launch: const UriLaunch('x://'),
+);
 
 void main() {
   test('normalizeTitle', () {
     expect(normalizeTitle('DOOM® Eternal – Deluxe Edition'), 'doom eternal');
-    expect(normalizeTitle('The Witcher 3: Wild Hunt - Game of the Year Edition'), 'witcher 3 wild hunt');
+    expect(
+      normalizeTitle('The Witcher 3: Wild Hunt - Game of the Year Edition'),
+      'witcher 3 wild hunt',
+    );
     expect(normalizeTitle("Assassin's Creed® Origins"), 'assassins creed origins');
     expect(normalizeTitle('Ratchet & Clank'), 'ratchet and clank');
     expect(normalizeTitle('Halo 2'), isNot(normalizeTitle('Halo 3')));
@@ -27,7 +35,7 @@ void main() {
       'items': [
         {'type': 'app', 'name': 'Control Ultimate Edition', 'id': 870780},
         {'type': 'app', 'name': 'Control', 'id': 1},
-      ]
+      ],
     };
     expect(SteamSearchTrailerProvider.bestMatch('Control', json), '870780');
     expect(SteamSearchTrailerProvider.bestMatch('Controller Tester', json), isNull);
@@ -48,9 +56,16 @@ void main() {
     });
     final limiter = RateLimiter(Duration.zero);
     final store = SteamStoreTrailerProvider(
-        fetcher: fetcher, cache: await tempCache('st', clock), limiter: limiter);
+      fetcher: fetcher,
+      cache: await tempCache('st', clock),
+      limiter: limiter,
+    );
     final search = SteamSearchTrailerProvider(
-        store: store, fetcher: fetcher, cache: await tempCache('sm', clock), limiter: limiter);
+      store: store,
+      fetcher: fetcher,
+      cache: await tempCache('sm', clock),
+      limiter: limiter,
+    );
 
     expect(search.supports(epic('Portal 2')), isTrue);
     expect(search.cached(epic('Portal 2')), isNull);
@@ -66,11 +81,15 @@ void main() {
     final limiter = RateLimiter(Duration.zero, sleep: (_) async {});
     final clock = FakeClock();
     final search = SteamSearchTrailerProvider(
-        store: SteamStoreTrailerProvider(
-            fetcher: fetcher, cache: await tempCache('a', clock), limiter: limiter),
+      store: SteamStoreTrailerProvider(
         fetcher: fetcher,
-        cache: await tempCache('b', clock),
-        limiter: limiter);
+        cache: await tempCache('a', clock),
+        limiter: limiter,
+      ),
+      fetcher: fetcher,
+      cache: await tempCache('b', clock),
+      limiter: limiter,
+    );
     expect((await search.trailersFor(epic('Hades'))).isOk, isFalse);
     expect(search.cached(epic('Hades')), isNull);
   });

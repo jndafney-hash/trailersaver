@@ -39,7 +39,11 @@ abstract final class Vdf {
         while (i < s.length && s[i] != '"') {
           if (s[i] == '\\' && i + 1 < s.length) {
             final n = s[i + 1];
-            buf.write(switch (n) { 'n' => '\n', 't' => '\t', _ => n });
+            buf.write(switch (n) {
+              'n' => '\n',
+              't' => '\t',
+              _ => n,
+            });
             i += 2;
           } else {
             buf.write(s[i++]);

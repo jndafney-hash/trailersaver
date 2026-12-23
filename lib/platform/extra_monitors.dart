@@ -23,12 +23,19 @@ class ExtraMonitors {
 
   /// [onEnded] runs once if an extra copy stops by itself; [launched] says
   /// whether it started a game.
-  Future<void> start(List<Monitor> monitors, {required void Function(bool launched) onEnded}) async {
+  Future<void> start(
+    List<Monitor> monitors, {
+    required void Function(bool launched) onEnded,
+  }) async {
     var reported = false;
     for (final m in monitors) {
       try {
-        final p = await Process.start(Platform.resolvedExecutable,
-            ['--play', '--child', '--monitor=${m.id}', '--parent=$pid']);
+        final p = await Process.start(Platform.resolvedExecutable, [
+          '--play',
+          '--child',
+          '--monitor=${m.id}',
+          '--parent=$pid',
+        ]);
         p.stdout.drain<void>();
         p.stderr.drain<void>();
         _running.add(p);
@@ -63,12 +70,16 @@ class ExtraMonitors {
   static bool _alive(int pid) {
     try {
       final k32 = DynamicLibrary.open('kernel32.dll');
-      final open = k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32),
-          int Function(int, int, int)>('OpenProcess');
-      final getExit = k32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint32>),
-          int Function(int, Pointer<Uint32>)>('GetExitCodeProcess');
-      final close =
-          k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+      final open = k32
+          .lookupFunction<IntPtr Function(Uint32, Int32, Uint32), int Function(int, int, int)>(
+            'OpenProcess',
+          );
+      final getExit = k32
+          .lookupFunction<
+            Int32 Function(IntPtr, Pointer<Uint32>),
+            int Function(int, Pointer<Uint32>)
+          >('GetExitCodeProcess');
+      final close = k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
       const queryLimitedInformation = 0x1000;
       const stillActive = 259;
       final handle = open(queryLimitedInformation, 0, pid);

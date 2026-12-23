@@ -13,13 +13,20 @@ import 'package:trailersaver/trailers/steam_store/steam_store_trailer_provider.d
 import '../helpers.dart';
 
 Game steamGame(String id) => Game(
-    sourceId: 'steam', id: id, title: 'App $id', store: Store.steam, launch: LaunchUris.steam(id));
+  sourceId: 'steam',
+  id: id,
+  title: 'App $id',
+  store: Store.steam,
+  launch: LaunchUris.steam(id),
+);
 
 void main() {
   group('parseAppDetails', () {
     test('prefers highlighted trailers, mp4 max over others, forces https', () {
       final t = SteamStoreTrailerProvider.parseAppDetails(
-          '620', jsonDecode(fixture('appdetails_620.json')));
+        '620',
+        jsonDecode(fixture('appdetails_620.json')),
+      );
       expect(t.map((e) => e.url), [
         'https://cdn.example/81613/movie_max.mp4',
         'https://cdn.example/81615/hls_264_master.m3u8',
@@ -30,13 +37,19 @@ void main() {
 
     test('no movies or success:false gives an empty list', () {
       expect(
-          SteamStoreTrailerProvider.parseAppDetails(
-              '570', jsonDecode(fixture('appdetails_no_movies.json'))),
-          isEmpty);
+        SteamStoreTrailerProvider.parseAppDetails(
+          '570',
+          jsonDecode(fixture('appdetails_no_movies.json')),
+        ),
+        isEmpty,
+      );
       expect(
-          SteamStoreTrailerProvider.parseAppDetails(
-              '440', jsonDecode(fixture('appdetails_failed.json'))),
-          isEmpty);
+        SteamStoreTrailerProvider.parseAppDetails(
+          '440',
+          jsonDecode(fixture('appdetails_failed.json')),
+        ),
+        isEmpty,
+      );
       expect(SteamStoreTrailerProvider.parseAppDetails('1', 'garbage'), isEmpty);
     });
   });
@@ -51,9 +64,9 @@ void main() {
         calls++;
         if (!online) throw const SocketException('offline');
         final id = req.url.queryParameters['appids'];
-        return json200(id == '620'
-            ? fixture('appdetails_620.json')
-            : fixture('appdetails_no_movies.json'));
+        return json200(
+          id == '620' ? fixture('appdetails_620.json') : fixture('appdetails_no_movies.json'),
+        );
       }),
       cache: cache,
       limiter: RateLimiter(Duration.zero),

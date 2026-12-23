@@ -125,6 +125,7 @@ class AppServices {
         locationProblem: AppUpdater.locationProblem(),
         lastResult: extraCopy ? null : AppUpdater.lastResult(),
         openFolder: AppUpdater.isSupported ? AppUpdater.openFolder : null,
+        readLog: AppUpdater.isSupported ? AppUpdater.recentLog : null,
       ),
     );
   }
@@ -232,6 +233,7 @@ class AppServices {
       discoveryMode: true,
       disabledStores: settings.disabledStores,
       onlyKeys: settings.favoritesOnly ? favorites.keys : null,
+      excludedKeys: offlineSync.hidden.keys,
       savedTrailer: (g) => offlineStore[g.key]?.asTrailer,
       holdLookups: () => saving(settings),
       sources: [librarySource(settings)],

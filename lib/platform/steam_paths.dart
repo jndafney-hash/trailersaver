@@ -6,8 +6,12 @@ Future<String?> findSteamRoot() async {
   final candidates = <String>[];
   if (Platform.isWindows) {
     try {
-      final r = await Process.run(
-          'reg', ['query', r'HKCU\Software\Valve\Steam', '/v', 'SteamPath']);
+      final r = await Process.run('reg', [
+        'query',
+        r'HKCU\Software\Valve\Steam',
+        '/v',
+        'SteamPath',
+      ]);
       final m = RegExp(r'SteamPath\s+REG_SZ\s+(.+)').firstMatch('${r.stdout}');
       if (m != null) candidates.add(m[1]!.trim().replaceAll('/', r'\'));
     } catch (_) {}

@@ -102,7 +102,15 @@ class _ControllerNavigationState extends State<ControllerNavigation> {
   void _jumpSection(bool forward) {
     _showHighlight();
     final headers =
-        MenuSections.headers.where((n) => n.context != null && n.canRequestFocus).toList()
+        MenuSections.headers
+            .where(
+              (n) =>
+                  n.context != null &&
+                  n.canRequestFocus &&
+                  // Only the screen in front (not a page covered by another).
+                  (ModalRoute.of(n.context!)?.isCurrent ?? true),
+            )
+            .toList()
           ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
     if (headers.isEmpty) return;
     final focus = FocusManager.instance.primaryFocus;

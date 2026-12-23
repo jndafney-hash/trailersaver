@@ -156,6 +156,14 @@ class OfflineSync extends ChangeNotifier {
         hidden: hidden.contains(key),
       );
     }
+    // Hidden games aren't in the player's catalog any more: list them from
+    // the hidden list so they can still be found and played again.
+    for (final f in hidden.items) {
+      out.putIfAbsent(
+        f.key,
+        () => OfflineItem(f.key, f.title, f.system, OfflineItemState.notSaving, hidden: true),
+      );
+    }
     return out.values.toList();
   }
 
@@ -170,6 +178,9 @@ class OfflineSync extends ChangeNotifier {
 
   /// Lets deleted games download again, and queues them.
   Future<void> allowAgain(Set<String> keys) async {
+    // Forget they were deleted mid-download, or the new download would
+    // cancel itself straight away.
+    _cancelKeys.removeAll(keys);
     await store.allowAgain(keys);
     for (final k in keys) {
       _skipped.remove(k);
@@ -178,6 +189,27 @@ class OfflineSync extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// Tries again to save games whose download failed. Returns how many
+  /// were lined up again.
+  int retry(Iterable<String> keys) {
+    var n = 0;
+    for (final key in keys.toList()) {
+      if (_skipped.remove(key) == null) continue;
+      if (failedCount > 0) failedCount--;
+      final entry = _seen[key];
+      if (entry != null) {
+        full = false;
+        offer(entry);
+        n++;
+      }
+    }
+    notifyListeners();
+    return n;
+  }
+
+  /// Every failed game, tried again.
+  int retryFailed() => retry(_skipped.keys.toList());
 
   /// Marks games "Don't play" (or plays them again). Hidden games aren't
   /// downloaded; their saved trailers stay until deleted.
@@ -258,8 +290,9 @@ class OfflineSync extends ChangeNotifier {
   }
 
   /// Offers every game [catalog] finds, now and as it finds more.
+  /// With offline mode off nothing is saved, but the games still show on
+  /// the trailers screen (to search, hide, ...).
   void watch(Catalog catalog) {
-    if (mode == OfflineMode.off) return;
     catalog.entries.toList().forEach(offer);
     // Catalogs close their stream when disposed; forget them then.
     late final StreamSubscription<PlayableEntry> sub;

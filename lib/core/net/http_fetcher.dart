@@ -29,12 +29,16 @@ class HttpFetcher {
 
   /// [forbiddenIsRateLimit]: the Steam store answers 403 (not 429) when a
   /// client asks too fast; for keyless endpoints treat 403 as "slow down".
-  Future<Result<Object?>> getJson(Uri uri,
-      {RateLimiter? limiter, bool forbiddenIsRateLimit = false}) async {
+  Future<Result<Object?>> getJson(
+    Uri uri, {
+    RateLimiter? limiter,
+    bool forbiddenIsRateLimit = false,
+  }) async {
     Failure? last;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      final result = await (limiter?.run(() => _once(uri, forbiddenIsRateLimit)) ??
-          _once(uri, forbiddenIsRateLimit));
+      final result =
+          await (limiter?.run(() => _once(uri, forbiddenIsRateLimit)) ??
+              _once(uri, forbiddenIsRateLimit));
       switch (result) {
         case Ok():
           return result;

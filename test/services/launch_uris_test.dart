@@ -11,7 +11,8 @@ void main() {
     expect(uri(LaunchUris.ubisoft('635')), 'uplay://launch/635/0');
     expect(uri(LaunchUris.battlenet('Pro')), 'battlenet://Pro');
     expect(
-        uri(LaunchUris.epic(namespace: 'ns', catalogItemId: 'cat', appName: 'Fortnite')),
-        'com.epicgames.launcher://apps/ns%3Acat%3AFortnite?action=launch&silent=true');
+      uri(LaunchUris.epic(namespace: 'ns', catalogItemId: 'cat', appName: 'Fortnite')),
+      'com.epicgames.launcher://apps/ns%3Acat%3AFortnite?action=launch&silent=true',
+    );
   });
 }
