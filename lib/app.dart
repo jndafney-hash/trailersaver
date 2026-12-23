@@ -427,7 +427,8 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
       await AppLog.settle();
       await AppWindow.quitNow();
     } else {
-      await AppWindow.setFullScreen(false);
+      // Back to the settings: they fill the screen too.
+      await AppWindow.menuFullScreen();
     }
   }
 

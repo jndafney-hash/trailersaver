@@ -80,10 +80,17 @@ class AppWindow {
         final bounds = await windowManager.getBounds();
         final have = view.physicalSize / view.devicePixelRatio;
         // Even a few pixels off shows as a grey edge and an off-centre picture.
-        final small = have.width < bounds.width - 2 || have.height < bounds.height - 2;
+        var small = have.width < bounds.width - 2 || have.height < bounds.height - 2;
+        // Menus: the window itself must also cover the whole screen.
+        final screen = _menuFill ? _screenSize(view.devicePixelRatio) : null;
+        if (screen != null &&
+            (bounds.width < screen.width - 2 || bounds.height < screen.height - 2)) {
+          small = true;
+        }
         if (_checks++ == 1) {
           AppLog.note(
-            'Window check: picture ${have.width.round()}x${have.height.round()}, window '
+            '${_menuFill ? 'Menu window' : 'Window'} check: '
+            'screen ${screen == null ? '?' : '${screen.width.round()}x${screen.height.round()}'}, picture ${have.width.round()}x${have.height.round()}, window '
             '${bounds.width.round()}x${bounds.height.round()} at '
             '${bounds.left.round()},${bounds.top.round()}, '
             'fullscreen ${await windowManager.isFullScreen()}, '
@@ -106,8 +113,24 @@ class AppWindow {
     });
   }
 
+  static bool _menuFill = false;
+
+  /// The main screen's size in logical pixels (Windows), or null.
+  static Size? _screenSize(double ratio) {
+    try {
+      final metrics = DynamicLibrary.open('user32.dll')
+          .lookupFunction<Int32 Function(Int32), int Function(int)>('GetSystemMetrics');
+      final w = metrics(0), h = metrics(1);
+      if (w <= 0 || h <= 0) return null;
+      return Size(w / ratio, h / ratio);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Fullscreen (on [monitor] if given) or back to the normal window.
   static Future<void> setFullScreen(bool on, {Monitor? monitor}) async {
+    _menuFill = false;
     keepAwake(on);
     if (_isDesktop) {
       if (on) {
@@ -176,10 +199,18 @@ class AppWindow {
   static Future<void> menuFullScreen() async {
     if (!_isDesktop) return;
     try {
+      keepAwake(false);
+      await windowManager.setAlwaysOnTop(false);
       await windowManager.setTitleBarStyle(TitleBarStyle.hidden, windowButtonVisibility: false);
+      await windowManager.setBackgroundColor(const Color(0xFF000000));
       await windowManager.setFullScreen(true);
       await windowManager.focus();
       if (Platform.isWindows) _forceForeground();
+      // Like the trailers: check it really fills the screen, refit if not.
+      _menuFill = true;
+      _checks = 0;
+      _refits = 0;
+      _keepFilling(true);
     } catch (e) {
       AppLog.note('Could not fill the screen for the menu: $e');
     }

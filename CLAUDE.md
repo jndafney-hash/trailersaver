@@ -348,6 +348,13 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   controller found (XInput)". Keys go through `HardwareKeyboard` handlers
   (no focus needed). Settings call `AppWindow.menuFullScreen()` (no title
   bar, not always-on-top); home Ⓑ / "Close" tile asks, then quits.
+- Build 75 (user: aspect ratio off, wants the whole screen; "this brown is
+  atrocious"): leaving trailers calls `AppWindow.menuFullScreen()` instead of
+  restoring the small titled window; menus use `_keepFilling` too, which in
+  menu mode also refits if the window is smaller than the main screen
+  (`GetSystemMetrics`); log "Menu window check: screen …". Theme
+  (`buildTheme`): App Shortcuts' neutral greys (#14161C background, #262A34
+  tiles, #ECEEF2 text); the accent no longer tints backgrounds.
 - `ui/controller_navigation.dart` (old focus-based controller menus) was
   removed in build 74; nothing used it any more.
 - Monitors (`platform/monitors.dart`, screen_retriever): the main process
