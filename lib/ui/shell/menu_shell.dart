@@ -118,7 +118,12 @@ class MenuPage {
     this.onType,
     this.header,
     this.selected = 0,
+    this.rowExtent,
   });
+
+  /// Long lists (thousands of games): every row is this tall (with its
+  /// gap), and only the rows on screen are built.
+  final double? rowExtent;
 
   int selected;
   final scroll = ScrollController();
@@ -466,6 +471,28 @@ class MenuShellState extends State<MenuShell> {
   void _reveal(MenuKey? dir) {
     if (!mounted || widget.controller._pages.isEmpty) return;
     final page = _top;
+    final extent = page.rowExtent;
+    if (extent != null) {
+      if (!page.scroll.hasClients) return;
+      final p = page.scroll.position;
+      final top = page.selected * extent;
+      final bottom = top + extent + 16;
+      double? to;
+      if (top < p.pixels) to = top;
+      if (bottom > p.pixels + p.viewportDimension) to = bottom - p.viewportDimension;
+      if (to == null) return;
+      to = to.clamp(p.minScrollExtent, p.maxScrollExtent);
+      if ((to - p.pixels).abs() > p.viewportDimension * 2) {
+        page.scroll.jumpTo(to);
+      } else {
+        page.scroll.animateTo(
+          to,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
     if (page.selected == 0 && page.scroll.hasClients) {
       // The first item: also show the text above it.
       final ctx = _itemKeys.isEmpty ? null : _itemKeys.first.currentContext;
@@ -536,7 +563,11 @@ class MenuShellState extends State<MenuShell> {
         child: Column(
           children: [
             _header(page, scheme),
-            Expanded(child: _content(page, items, scheme)),
+            Expanded(
+              child: page.rowExtent != null
+                  ? _lazy(page, items, scheme)
+                  : _content(page, items, scheme),
+            ),
             _footer(page, items, scheme),
           ],
         ),
@@ -598,6 +629,57 @@ class MenuShellState extends State<MenuShell> {
           page.fitColumns = ((inner + _gap) / (_tileWidth + _gap)).floor().clamp(1, 12);
         }
         return _scroll(page, items, scheme, inner, big);
+      },
+    );
+  }
+
+  /// A long list: only the rows on screen are built.
+  Widget _lazy(MenuPage page, List<MenuItem> items, ColorScheme scheme) {
+    final text = page.text?.call() ?? '';
+    return LayoutBuilder(
+      builder: (context, box) {
+        final inner = (box.maxWidth - 48).clamp(100.0, 960.0);
+        return Column(
+          children: [
+            if (text.isNotEmpty)
+              SizedBox(
+                width: inner,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 14),
+                  child: Text(
+                    text,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 17, color: scheme.onSurfaceVariant, height: 1.35),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: ListView.builder(
+                controller: page.scroll,
+                padding: const EdgeInsets.only(top: 4, bottom: 16),
+                itemExtent: page.rowExtent,
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return Center(
+                    child: SizedBox(
+                      width: inner,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _Tile(
+                          item: item,
+                          selected: index == page.selected,
+                          onTap: () => _tapItem(page, index, item),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
       },
     );
   }

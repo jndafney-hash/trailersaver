@@ -284,13 +284,18 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   by another copy), those are used; if nothing is usable the save is dropped
   (not on the deleted list) so it streams now and downloads again later:
   never hand mpv a broken `master.m3u8` (seen: Sonic Mania, build 57).
-- `ui/settings/offline_screen.dart` ("See all trailers"): progress plus
-  every game grouped by platform (`Game.systemLabel`), state from
-  `OfflineSync.items` (downloaded / downloading / waiting / failed + reason).
-  Search + check boxes → "Delete trailer" (`OfflineStore.deleteGames`, remembered
-  in `offline_deleted.json`, not downloaded again) and "Don't play" (hidden
-  list = `FavoritesStore(prefsKey: hiddenKey)`; player and downloads skip it).
-  Kept separate on purpose.
+- `ui/settings/offline_screen.dart` ("See all trailers", build 74, the
+  user's chosen concept): `offlinePage()` pushed on the settings shell.
+  Tiles: Download now/Stop, Search (keyboardPage), one per platform
+  (`Game.systemLabel`, "X of Y saved"), Can't save, Hidden, Delete all.
+  A platform = games A–Z as rows (`MenuPage.rowExtent` 86: only rows on
+  screen are built), state from `OfflineSync.items`. Ⓐ = that game's tiles
+  (Delete trailer / Download again, Don't play / Play again, Star, Tick,
+  Cancel); Ⓧ ticks, Ⓨ = same choices for all ticked, Ⓑ first unticks.
+  "Delete trailer" (`OfflineStore.deleteGames`, remembered in
+  `offline_deleted.json`, not downloaded again) and "Don't play" (hidden
+  list = `FavoritesStore(prefsKey: hiddenKey)`; player and downloads skip
+  it) are kept separate on purpose.
 - Settings sections are collapsible (`_sectionize` in settings_screen.dart:
   each `heading()` starts a `_Section`).
 - Idle timer writes `idle_watcher.log` (app support); settings shows its last
@@ -324,8 +329,7 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   takes real typing), `confirmPage`, `textPage` (log, opens at the newest
   lines). `settings_screen.dart` = a home list of sections, each a page; a
   choice row: ◀ ▶ cycles, Ⓐ opens the list. Pictures checked at 1280×800.
-  "See all trailers" (`offline_screen.dart`) is still the old kind, opened
-  inside `ControllerNavigation` (next stage).
+  "See all trailers" moved to the shell in build 74.
 - Build 72 (user: build 71 "still sucks", wants App Shortcuts' look: big
   icons, not just vertical scrolling, made for touch): pages with
   `columns: 0` draw `cells` items as big square tiles (~180×176, 72 px
@@ -344,19 +348,8 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   controller found (XInput)". Keys go through `HardwareKeyboard` handlers
   (no focus needed). Settings call `AppWindow.menuFullScreen()` (no title
   bar, not always-on-top); home Ⓑ / "Close" tile asks, then quits.
-- (Older, now only the offline screen) `ui/controller_navigation.dart` turns controller input
-  (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
-  hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's
-  normal focus traversal and widget shortcuts do the work. `ui/focus_ring.dart`
-  outlines the focused widget in keyboard/controller mode.
-- Up/down (controller, and real arrow keys reaching the settings page) move
-  in reading order (`nextFocus`/`previousFocus`), not by position: Flutter's
-  directional search could stop part-way down the page. At the last item,
-  down scrolls the rest of the page into view, then wraps. LB/RB jump between
-  section headers (`MenuSections.headers`, registered by `_Section`). Any pad
-  input sets highlight `alwaysTraditional` (outline shows); a tap resets it.
-  Each pad command calls `AppWindow.focusIfBehind()` (≤ every 2 s): Windows
-  only gives controller input to the window in front.
+- `ui/controller_navigation.dart` (old focus-based controller menus) was
+  removed in build 74; nothing used it any more.
 - Monitors (`platform/monitors.dart`, screen_retriever): the main process
   goes fullscreen on the first chosen monitor and starts one extra copy per
   other monitor (`--play --child --monitor=<id> --parent=<pid>`,

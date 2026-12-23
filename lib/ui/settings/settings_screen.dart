@@ -3,7 +3,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../controller_navigation.dart';
 import '../shell/menu_shell.dart';
 import '../../core/app_version.dart';
 import '../../core/models/store.dart';
@@ -869,15 +868,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final sync = widget.offlineSync;
     void openList() {
       void download() => widget.onDownloadNow(_current);
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => ControllerNavigation(
-            child: OfflineScreen(
-              sync: sync,
-              onDownloadNow: _offlineMode == OfflineMode.off ? null : download,
-            ),
-          ),
+      _shell.push(
+        offlinePage(
+          shell: _shell,
+          sync: sync,
+          onDownloadNow: _offlineMode == OfflineMode.off ? null : download,
+          onDeleteAll: _confirmWipe,
         ),
       );
     }
