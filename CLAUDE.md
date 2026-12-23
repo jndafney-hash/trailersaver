@@ -141,6 +141,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   around it.
 - **Secrets:** the Steam API key is user-supplied, stored locally only
   (never logged, never in fixtures, never committed). Redact `key=` in logs.
+- **Security (build 69):** the player only opens `https://` addresses or
+  local files (`Trailer.safeToPlay`; mpv's special protocols like `av://`,
+  `edl://`, `ytdl://`, `file://`, plain `http://` are refused and skipped).
+  Updates: `UpdateInfo.parse` only accepts zip/apk URLs on the same https
+  host as `version.json`; CI publishes `zipSha256`/`apkSha256`, and the
+  Windows updater installs only a zip whose SHA-256 (certutil) matches.
+  Android updates are also protected by the APK signature. Downloaded HLS
+  pieces get local names we choose (no paths from the server).
 - Pure-Dart logic in `core/` and `services/` gets unit tests with fixture
   JSON and a fake HTTP client. UI is kept thin.
 - New library source = new folder under `sources/` + one line of wiring in
@@ -352,10 +360,14 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   `_keepFilling` checks every 1 s and refits if the picture is > 2 px smaller
   than the window. Fullscreen sets the window background black. A "Window
   check" log line ~2 s in records picture vs window size.
-- Dismissing as a screensaver: `AppWindow.hideNow()` first (hide, give the
-  window that was in front at start back the focus), then tidy up; `quit()`
-  exits if destroy takes > 2 s. Controller stops: 250 ms in ControllerInput
-  + 100 ms in the player.
+- Dismissing as a screensaver (build 69, user saw ~10 s): `AppWindow.hideNow()`
+  hides our window directly (`SetWindowPos` not-topmost + `ShowWindow
+  SW_HIDE` on our `FLUTTER_RUNNER_WIN32_WINDOW`), gives the window that was in
+  front at start the focus, and tells window_manager without waiting. Then
+  caches flush (≤ 1.5 s, files are written tmp + rename) and `quitNow()`
+  calls `exit(0)` (no waiting for mpv/destroy). Log: "Hidden after N ms",
+  "Closed after N ms". Controller stops: 250 ms in ControllerInput + 100 ms
+  in the player.
 - "Use as my screensaver" (`platform/windows_screensaver.dart`) writes
   `HKCU\Control Panel\Desktop\SCRNSAVE.EXE` (8.3 path) and calls
   `SystemParametersInfo` for timeout/active so it applies without sign-out.

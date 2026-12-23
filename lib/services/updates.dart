@@ -12,30 +12,47 @@ class UpdateInfo {
   final Uri zipUrl;
   final int? zipBytes;
 
+  /// SHA-256 of the zip (lowercase hex), checked before installing.
+  final String? zipSha256;
+
   /// The Android app, when the build includes one.
   final Uri? apkUrl;
+  final String? apkSha256;
   const UpdateInfo({
     required this.build,
     required this.notes,
     required this.zipUrl,
     this.zipBytes,
+    this.zipSha256,
     this.apkUrl,
+    this.apkSha256,
   });
+
+  /// Downloads only come from the same secure site as `version.json`
+  /// (GitHub), whatever the file says.
+  static Uri? _sameSite(Uri versionUrl, Object? name) {
+    if (name is! String || name.isEmpty) return null;
+    final url = versionUrl.resolve(name);
+    return url.scheme == 'https' && url.host == versionUrl.host ? url : null;
+  }
+
+  static String? _sha(Object? v) =>
+      v is String && RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(v) ? v.toLowerCase() : null;
 
   /// Parses the `version.json` the GitHub build publishes next to the zip.
   static UpdateInfo? parse(Object? json, Uri versionUrl) {
     if (json is! Map) return null;
     final build = (json['build'] as num?)?.toInt();
-    final zip = json['zip'];
-    if (build == null || zip is! String || zip.isEmpty) return null;
+    final zip = _sameSite(versionUrl, json['zip']);
+    if (build == null || zip == null) return null;
     return UpdateInfo(
       build: build,
       notes: '${json['notes'] ?? ''}'.trim(),
-      zipUrl: versionUrl.resolve(zip),
+      zipUrl: zip,
       zipBytes: (json['zipBytes'] as num?)?.toInt(),
-      apkUrl: json['apk'] is String && (json['apk'] as String).isNotEmpty
-          ? versionUrl.resolve(json['apk'] as String)
-          : null,
+      zipSha256: _sha(json['zipSha256']),
+      apkUrl: _sameSite(versionUrl, json['apk']),
+      apkSha256: _sha(json['apkSha256']),
     );
   }
 }

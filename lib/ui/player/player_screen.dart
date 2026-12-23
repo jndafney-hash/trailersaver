@@ -577,6 +577,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final saved = _isSaved(entry);
     final source = saved ? _savedPath(entry)! : (saving ? trailer.sdFile : null) ?? trailer.url;
     _currentSource = source;
+    if (!Trailer.safeToPlay(source)) {
+      AppLog.note('  Refused to play an unsafe address for ${entry.game.title}');
+      _badUrls.add(source);
+      _playNext();
+      return;
+    }
     // Saved HLS trailers keep their sound in a separate file.
     final audio = saved && widget.settings.soundOn ? widget.offline.audioPathFor(key) : null;
     // Clear (or set) the separate sound file for this trailer. Setting the

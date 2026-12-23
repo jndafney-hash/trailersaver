@@ -122,14 +122,16 @@ jobs:
           APK=""
           if [ -f dist/TrailerSaver-android.apk ]; then
             gh release upload latest dist/TrailerSaver-android.apk --clobber
-            APK=', "apk": "TrailerSaver-android.apk", "apkBytes": '$(stat -c %s dist/TrailerSaver-android.apk)
+            APK=', "apk": "TrailerSaver-android.apk", "apkBytes": '$(stat -c %s dist/TrailerSaver-android.apk)', "apkSha256": "'$(sha256sum dist/TrailerSaver-android.apk | cut -d' ' -f1)'"'
           fi
           # Read by the app's "Check for updates". Uploaded after the files
           # so the app never sees a version whose download isn't there yet.
           NOTES=$(git log -1 --pretty=%s | python3 -c "import json,sys;print(json.dumps(sys.stdin.read().strip()))")
           SIZE=$(stat -c %s dist/TrailerSaver-windows.zip)
-          printf '{"build": %s, "commit": "%s", "zip": "TrailerSaver-windows.zip", "zipBytes": %s%s, "notes": %s}\n' \
-            "${{ github.run_number }}" "${{ github.sha }}" "$SIZE" "$APK" "$NOTES" > version.json
+          # The app checks the download against this fingerprint before installing.
+          SHA=$(sha256sum dist/TrailerSaver-windows.zip | cut -d' ' -f1)
+          printf '{"build": %s, "commit": "%s", "zip": "TrailerSaver-windows.zip", "zipBytes": %s, "zipSha256": "%s"%s, "notes": %s}\n' \
+            "${{ github.run_number }}" "${{ github.sha }}" "$SIZE" "$SHA" "$APK" "$NOTES" > version.json
           cat version.json
           python3 -m json.tool version.json >/dev/null
           gh release upload latest version.json --clobber

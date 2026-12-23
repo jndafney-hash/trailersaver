@@ -63,6 +63,22 @@ class AppUpdater {
       if (!await _looksLikeZip(zip)) {
         return const Err(Failure(FailureKind.badResponse, 'The download was damaged. Try again.'));
       }
+      // The build publishes the zip's fingerprint: install only an exact match.
+      final expected = info.zipSha256;
+      if (expected != null) {
+        final actual = await _sha256(zip);
+        if (actual != expected) {
+          log('Update zip fingerprint mismatch (expected $expected, got $actual)');
+          await zip.delete().catchError((_) => zip);
+          return const Err(
+            Failure(
+              FailureKind.badResponse,
+              'The download didn\'t match the published build, so it wasn\'t installed. '
+              'Try again later.',
+            ),
+          );
+        }
+      }
       // Preferred: unpack with Windows' own tar and let the new version
       // copy itself into place once this one has quit (see AppHome). No
       // PowerShell needed, which some PCs block.
@@ -105,6 +121,23 @@ class AppUpdater {
     } catch (e) {
       log('Update failed', error: e);
       return Err(Failure(FailureKind.invalidInput, 'Update failed: $e'));
+    }
+  }
+
+  /// SHA-256 of [file] as lowercase hex, using Windows' built-in certutil;
+  /// null if it couldn't be worked out.
+  static Future<String?> _sha256(File file) async {
+    try {
+      final r = await Process.run('certutil', ['-hashfile', file.path, 'SHA256']);
+      if (r.exitCode != 0) return null;
+      final hex = RegExp(
+        r'^[0-9a-fA-F ]{64,}$',
+        multiLine: true,
+      ).firstMatch('${r.stdout}'.replaceAll('\r', ''));
+      return hex?[0]!.replaceAll(' ', '').toLowerCase();
+    } catch (e) {
+      log('Could not check the update', error: e);
+      return null;
     }
   }
 

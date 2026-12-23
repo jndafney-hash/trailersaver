@@ -25,6 +25,14 @@ abstract final class AppLog {
     _flush();
   }
 
+  /// Waits (briefly) until the lines noted so far are on disk.
+  static Future<void> settle({Duration max = const Duration(milliseconds: 400)}) async {
+    final end = DateTime.now().add(max);
+    while ((_writing || _pending.isNotEmpty) && DateTime.now().isBefore(end)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
   static Future<void> _flush() async {
     final f = _file;
     if (f == null || _writing) return;

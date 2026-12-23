@@ -21,6 +21,20 @@ class Trailer {
   /// A video file on this device (ES-DE's downloaded media), not a stream.
   bool get isLocal => !url.startsWith('http://') && !url.startsWith('https://');
 
+  /// Whether [source] may be handed to the video player: a secure web
+  /// address, or a file on this device. The player also understands
+  /// special addresses (filters, other programs' streams, ...) that a
+  /// tampered trailer list could misuse; those are refused.
+  static bool safeToPlay(String source) {
+    final s = source.trim();
+    if (s.isEmpty) return false;
+    final scheme = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(s)?.group(1)?.toLowerCase();
+    if (scheme == null) return true; // a relative or Unix path
+    if (scheme == 'https') return Uri.tryParse(s)?.host.isNotEmpty ?? false;
+    // A Windows drive path: C:\... or C:/...
+    return scheme.length == 1 && s.length > 2 && (s[2] == '\\' || s[2] == '/');
+  }
+
   String? offlineSource({required bool hd}) {
     if (isLocal) return null; // already on the device
     final direct = hd ? (hdFile ?? sdFile) : (sdFile ?? hdFile);

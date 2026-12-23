@@ -582,21 +582,91 @@ class AppWindow {
 
   /// Dismissing the screensaver: get out of the way at once (hide, and put
   /// back whatever was in front before), so the rest of closing down is
-  /// never seen.
+  /// never seen. On Windows the window is hidden directly through Windows
+  /// first: window_manager's hide alone could leave a black fullscreen
+  /// window on screen until the app had fully closed.
   static Future<void> hideNow() async {
     if (!_isDesktop) return;
     _keepFilling(false);
-    try {
-      await windowManager.setAlwaysOnTop(false);
-      await windowManager.hide();
-      if (Platform.isWindows && _previous != 0) {
+    if (Platform.isWindows) {
+      try {
+        _hideNative();
+      } catch (e) {
+        AppLog.note('  Couldn\'t hide directly: $e');
+      }
+      try {
         final user32 = DynamicLibrary.open('user32.dll');
         final isWindow = user32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
           'IsWindow',
         );
-        if (isWindow(_previous) != 0) _bringToFront(_previous);
+        if (_previous != 0 && isWindow(_previous) != 0) _bringToFront(_previous);
+      } catch (_) {}
+    }
+    // Also tell window_manager, without waiting for it.
+    unawaited(
+      windowManager
+          .setAlwaysOnTop(false)
+          .then((_) => windowManager.hide())
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// TrailerSaver's own main window (Windows), or 0.
+  static int _ourWindow() {
+    final user32 = DynamicLibrary.open('user32.dll');
+    final findWindowEx = user32
+        .lookupFunction<
+          IntPtr Function(IntPtr, IntPtr, Pointer<Utf16>, Pointer<Utf16>),
+          int Function(int, int, Pointer<Utf16>, Pointer<Utf16>)
+        >('FindWindowExW');
+    final threadOf = user32
+        .lookupFunction<
+          Uint32 Function(IntPtr, Pointer<Uint32>),
+          int Function(int, Pointer<Uint32>)
+        >('GetWindowThreadProcessId');
+    final cls = 'FLUTTER_RUNNER_WIN32_WINDOW'.toNativeUtf16();
+    final pidOut = calloc<Uint32>();
+    try {
+      var hwnd = 0;
+      for (var guard = 0; guard < 200; guard++) {
+        hwnd = findWindowEx(0, hwnd, cls, nullptr);
+        if (hwnd == 0) return 0;
+        threadOf(hwnd, pidOut);
+        if (pidOut.value == pid) return hwnd;
       }
-    } catch (_) {}
+      return 0;
+    } finally {
+      calloc.free(cls);
+      calloc.free(pidOut);
+    }
+  }
+
+  /// Hides our window right now: off "always on top", then hidden.
+  static void _hideNative() {
+    final hwnd = _ourWindow();
+    if (hwnd == 0) return;
+    final user32 = DynamicLibrary.open('user32.dll');
+    final setPos = user32
+        .lookupFunction<
+          Int32 Function(IntPtr, IntPtr, Int32, Int32, Int32, Int32, Uint32),
+          int Function(int, int, int, int, int, int, int)
+        >('SetWindowPos');
+    final showWindow = user32.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>(
+      'ShowWindow',
+    );
+    const notTopmost = -2, swHide = 0;
+    const noMove = 0x2, noSize = 0x1, noActivate = 0x10;
+    setPos(hwnd, notTopmost, 0, 0, 0, 0, noMove | noSize | noActivate);
+    showWindow(hwnd, swHide);
+  }
+
+  /// Ends the program at once (desktop), after [hideNow]: nothing left to
+  /// show, and waiting for the video player to shut down can take seconds.
+  static Future<void> quitNow() async {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      exit(0);
+    }
+    await quit();
   }
 
   static Future<void> quit() async {

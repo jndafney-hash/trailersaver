@@ -406,8 +406,12 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
   }
 
   Future<void> _stop({String? error}) async {
-    // As a screensaver: vanish first, tidy up unseen.
-    if (widget.screensaverMode) await AppWindow.hideNow();
+    // As a screensaver: vanish first, tidy up unseen, then end at once.
+    final clock = Stopwatch()..start();
+    if (widget.screensaverMode) {
+      await AppWindow.hideNow();
+      AppLog.note('  Hidden after ${clock.elapsedMilliseconds} ms');
+    }
     final c = _catalog;
     c?.removeListener(_onCatalogChanged);
     setState(() {
@@ -417,9 +421,12 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
     c?.dispose();
     _extra.stopAll();
     if (widget.extraCopy) exit(0);
-    await _s.flush();
+    // Saving caches is normally quick; never let it hold up closing.
+    await _s.flush().timeout(const Duration(milliseconds: 1500), onTimeout: () {});
     if (widget.screensaverMode) {
-      await AppWindow.quit();
+      AppLog.note('  Closed after ${clock.elapsedMilliseconds} ms');
+      await AppLog.settle();
+      await AppWindow.quitNow();
     } else {
       await AppWindow.setFullScreen(false);
     }

@@ -50,4 +50,32 @@ void main() {
     expect(missing.state, UpdateState.error);
     expect(missing.error, contains('public'));
   });
+
+  test('downloads only from the same secure site, with a valid fingerprint', () {
+    final versionUrl = Updates.versionUrl;
+    final sha = 'AB' * 32;
+    final ok = UpdateInfo.parse({
+      'build': 5,
+      'zip': 'TrailerSaver-windows.zip',
+      'zipSha256': sha,
+      'apk': 'TrailerSaver-android.apk',
+    }, versionUrl)!;
+    expect(ok.zipUrl.host, 'github.com');
+    expect(ok.zipSha256, 'ab' * 32);
+    expect(ok.apkUrl!.host, 'github.com');
+
+    expect(
+      UpdateInfo.parse({'build': 5, 'zip': 'https://example.com/evil.zip'}, versionUrl),
+      isNull,
+    );
+    expect(UpdateInfo.parse({'build': 5, 'zip': 'http://github.com/x.zip'}, versionUrl), isNull);
+    final noApk = UpdateInfo.parse({
+      'build': 5,
+      'zip': 'a.zip',
+      'apk': '//example.com/evil.apk',
+      'zipSha256': 'not-a-fingerprint',
+    }, versionUrl)!;
+    expect(noApk.apkUrl, isNull);
+    expect(noApk.zipSha256, isNull);
+  });
 }
