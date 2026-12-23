@@ -389,3 +389,28 @@ run's branch and the branches pushed last. It turns the project yellow
   no secrets, emails or other personal data (the repo is public).
 - Builds to test and failed builds come from GitHub releases and CI by
   themselves; don't write them here.
+
+## Calm Tasks Test Run (`.calm/testrun.json`)
+
+The user tests each build in Calm Tasks' Test Run, which reads
+`.calm/testrun.json` on the default branch. With every change that ships
+in a build, add test cases for it (newest first) and keep older ones:
+
+```json
+{"rev": 3, "cases": [
+  {"id": "c-short-slug", "build": 61, "added": "2026-12-23",
+   "area": "Player", "priority": 1,
+   "title": "What changed, in a few words",
+   "why": "Why it matters to the user",
+   "steps": ["Step the user does", "Next step"],
+   "expect": "What they should see",
+   "idea": "<the ref the user's idea came with, if any>"}
+]}
+```
+
+- `build` = the build number the change ships in (the CI run number);
+  the cases for a build are its changelog in the app.
+- `priority` 1 (must check) to 3; ids stay unique and never change.
+- Plain American English, no secrets or personal data (the repo is
+  public). Commit it with the change (it isn't under `.calm/status.json`'s
+  commit-alone rule).
