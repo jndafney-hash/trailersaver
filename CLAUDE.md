@@ -309,7 +309,24 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
 
 ## Controller menus and monitors
 
-- Settings: `ui/controller_navigation.dart` turns controller input
+- **Settings (build 71, user's request: "like App Shortcuts", which works
+  perfectly with a controller):** `ui/shell/menu_shell.dart` = App Shortcuts'
+  page model in Flutter. `MenuShell` shows the top `MenuPage` of a
+  `MenuShellController` stack: header (back button + title), big rows
+  (`MenuItem`: title, detail, value with ◀ ▶, switch, icon; `cells` > 0 =
+  grid tiles), footer with tappable button hints (Ⓐ Ⓑ Ⓧ Ⓨ ☰). The page keeps
+  `selected` itself and moves by grid position (App Shortcuts' `Page.Next`);
+  Flutter focus traversal is NOT used. Input: `ControllerInput.menu()`
+  directly (now with X/Y), keys on one `Focus` (arrows, Enter/Esc, Android
+  gameButtons, LB/RB = page up/down), the same press from both within 350 ms
+  counts once; ignored while another route is on top. Items are rebuilt from
+  closures every frame. Helpers: `keyboardPage` (on-screen keyboard, also
+  takes real typing), `confirmPage`, `textPage` (log, opens at the newest
+  lines). `settings_screen.dart` = a home list of sections, each a page; a
+  choice row: ◀ ▶ cycles, Ⓐ opens the list. Pictures checked at 1280×800.
+  "See all trailers" (`offline_screen.dart`) is still the old kind, opened
+  inside `ControllerNavigation` (next stage).
+- (Older, now only the offline screen) `ui/controller_navigation.dart` turns controller input
   (`services/menu_input.dart` bindings, `ControllerInput.menu()` with
   hold-to-repeat) into synthetic arrow/Enter/Esc key events, so Flutter's
   normal focus traversal and widget shortcuts do the work. `ui/focus_ring.dart`

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:trailersaver/core/models/store.dart';
 import 'package:trailersaver/core/result.dart';
 import 'package:trailersaver/platform/monitors.dart';
 import 'package:trailersaver/services/favorites_store.dart';
+import 'package:trailersaver/services/menu_input.dart';
 import 'package:trailersaver/services/offline_store.dart';
 import 'package:trailersaver/services/offline_sync.dart';
 import 'package:trailersaver/services/settings_store.dart';
@@ -18,14 +20,18 @@ import 'package:trailersaver/ui/settings/settings_screen.dart';
 import '../helpers.dart';
 
 void main() {
-  testWidgets('settings screen draws, and picking a colour reports it', (tester) async {
-    tester.view.physicalSize = const Size(1200, 4000);
+  testWidgets('settings work with a controller and by touch, like App Shortcuts', (tester) async {
+    // The handheld's screen.
+    tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
     Settings? changed;
     Settings? offline;
     Settings? screens;
+    Settings? started;
+    final pad = StreamController<MenuCommand>.broadcast();
+    addTearDown(pad.close);
     final favorites = FavoritesStore();
     final store = OfflineStore(
       Directory.systemTemp.createTempSync('settings_test'),
@@ -42,7 +48,7 @@ void main() {
         theme: buildTheme(AccentColor.orange, Brightness.dark),
         home: SettingsScreen(
           initial: const Settings(),
-          onStart: (_) {},
+          onStart: (s) => started = s,
           onClearCache: () async {},
           onSave: (_) async {},
           winhancedFound: true,
@@ -59,6 +65,7 @@ void main() {
           updates: updates,
           onInstallUpdate: () async {},
           onScreensChanged: (s) async => screens = s,
+          commands: pad.stream,
           listMonitors: () async => const [
             Monitor(id: 'D1', primary: true, bounds: Rect.fromLTWH(0, 0, 2560, 1440)),
             Monitor(id: 'D2', primary: false, bounds: Rect.fromLTWH(2560, 0, 1920, 1080)),
@@ -68,49 +75,81 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Sections start closed; open the ones checked below.
-    for (final title in [
-      'Library',
-      'Systems',
-      'Favorites',
-      'Offline mode',
-      'Appearance',
-      'Screens',
-    ]) {
-      final header = find.text(title).first;
-      await tester.ensureVisible(header);
-      await tester.tap(header);
+    Future<void> press(MenuCommand c, [int times = 1]) async {
+      for (var i = 0; i < times; i++) {
+        pad.add(c);
+        await tester.pump();
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> tap(String text) async {
+      await tester.ensureVisible(find.text(text).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text).first);
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('Using your Winhanced library'), findsOneWidget);
-    expect(find.text('Steam  (1838)'), findsOneWidget);
-    expect(find.text('PlayStation (PS5)  (342)'), findsOneWidget);
-    expect(find.text('Favorites only'), findsOneWidget);
-
-    await tester.ensureVisible(find.byTooltip('Blue'));
-    await tester.tap(find.byTooltip('Blue'));
-    await tester.pump();
-    expect(changed?.accentColor, 'blue');
-
-    await tester.ensureVisible(find.text('Light'));
-    await tester.tap(find.text('Light'));
-    await tester.pump();
-    expect(changed?.appearanceMode, 'light');
-
+    expect(find.text('Play trailers'), findsWidgets);
     expect(find.text('Update available (build 9)'), findsOneWidget);
+
+    // Controller: down twice = Library (after Play and the update), Ⓐ opens it, Ⓑ goes back.
+    await press(MenuCommand.down, 2);
+    await press(MenuCommand.activate);
+    expect(find.text('Using your Winhanced library'), findsOneWidget);
+    await press(MenuCommand.back);
+    expect(find.text('Using your Winhanced library'), findsNothing);
+
+    // Down all the way: the last section is reachable and on screen.
+    await press(MenuCommand.down, 25);
+    expect(find.text('Updates').hitTestable(), findsOneWidget);
+    await press(MenuCommand.up, 25);
+
+    // Touch: open Systems.
+    await tap('Systems');
+    expect(find.text('Steam  (1,838)'), findsOneWidget);
+    expect(find.text('PlayStation (PS5)  (342)'), findsOneWidget);
+    await press(MenuCommand.back);
+
+    // Appearance: ▶ on "Accent color" changes it; Ⓐ on "Mode" lists the choices.
+    await tap('Appearance');
+    await press(MenuCommand.down);
+    await press(MenuCommand.right);
+    expect(changed?.accentColor, AccentColor.values[1].name);
+    await press(MenuCommand.up);
+    await press(MenuCommand.activate);
+    await tap('Light');
+    expect(changed?.appearanceMode, 'light');
+    await press(MenuCommand.back);
+
+    // Offline mode.
+    await tap('Offline mode');
     expect(find.text('No trailers saved on this PC'), findsOneWidget);
-    await tester.ensureVisible(find.text('All games'));
-    await tester.tap(find.text('All games'));
-    await tester.pump();
+    await tap('Save trailers');
+    await tap('All games');
     expect(offline?.offlineMode, 'all');
     expect(find.text('Storage limit'), findsOneWidget);
+    await press(MenuCommand.back);
 
+    // Screens: monitors.
+    await tap('Screens');
     expect(find.text('Monitor 1 (main) · 2560 × 1440'), findsOneWidget);
-    await tester.ensureVisible(find.text('Monitor 2 · 1920 × 1080'));
-    await tester.tap(find.text('Monitor 2 · 1920 × 1080'));
-    await tester.pump();
+    await tap('Monitor 2 · 1920 × 1080');
     expect(screens?.monitors, ['D1', 'D2']);
+    await press(MenuCommand.back);
+
+    // Typing with the on-screen keyboard: Ⓐ on "q", then ☰ = Done.
+    await tap('Steam account (optional)');
+    await press(MenuCommand.activate);
+    expect(find.text('Shift'), findsOneWidget);
+    await press(MenuCommand.activate);
+    await press(MenuCommand.start);
+    expect(find.text('Shift'), findsNothing);
+    await press(MenuCommand.back);
+
+    // ☰ starts the trailers, with what was typed.
+    await press(MenuCommand.start);
+    expect(started?.steamApiKey, 'q');
     expect(tester.takeException(), isNull);
   });
 }

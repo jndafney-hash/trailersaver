@@ -2,7 +2,19 @@ import 'package:flutter/services.dart';
 import 'package:gamepads/gamepads.dart';
 
 /// What a controller does in menus (settings, dialogs).
-enum MenuCommand { up, down, left, right, activate, back, start, previousSection, nextSection }
+enum MenuCommand {
+  up,
+  down,
+  left,
+  right,
+  activate,
+  back,
+  x,
+  y,
+  start,
+  previousSection,
+  nextSection,
+}
 
 /// Controller bindings for menus, in one place.
 ///
@@ -11,6 +23,7 @@ enum MenuCommand { up, down, left, right, activate, back, start, previousSection
 /// | D-pad, left stick         | move between items              |
 /// | A                         | press / toggle (like Enter)     |
 /// | B                         | back / close (like Esc)         |
+/// | X / Y                     | page actions (shown at the bottom) |
 /// | Start (☰)                 | start trailers                  |
 /// | LB / RB                   | previous / next settings section|
 abstract final class MenuInput {
@@ -21,6 +34,8 @@ abstract final class MenuInput {
     GamepadButton.dpadRight => MenuCommand.right,
     GamepadButton.a => MenuCommand.activate,
     GamepadButton.b => MenuCommand.back,
+    GamepadButton.x => MenuCommand.x,
+    GamepadButton.y => MenuCommand.y,
     GamepadButton.start => MenuCommand.start,
     GamepadButton.leftBumper => MenuCommand.previousSection,
     GamepadButton.rightBumper => MenuCommand.nextSection,
@@ -48,6 +63,10 @@ abstract final class MenuInput {
     MenuCommand.right => (PhysicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight),
     MenuCommand.activate => (PhysicalKeyboardKey.enter, LogicalKeyboardKey.enter),
     MenuCommand.back => (PhysicalKeyboardKey.escape, LogicalKeyboardKey.escape),
-    MenuCommand.start || MenuCommand.previousSection || MenuCommand.nextSection => null,
+    MenuCommand.x ||
+    MenuCommand.y ||
+    MenuCommand.start ||
+    MenuCommand.previousSection ||
+    MenuCommand.nextSection => null,
   };
 }

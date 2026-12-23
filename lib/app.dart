@@ -47,7 +47,6 @@ import 'trailers/steam_store/steam_reviews.dart';
 import 'trailers/steam_store/steam_search_trailer_provider.dart';
 import 'trailers/steam_store/steam_store_trailer_provider.dart';
 import 'ui/app_theme.dart';
-import 'ui/controller_navigation.dart';
 import 'ui/focus_ring.dart';
 import 'ui/player/player_screen.dart';
 import 'ui/settings/settings_screen.dart';
@@ -521,50 +520,44 @@ class _TrailerSaverAppState extends State<TrailerSaverApp> {
                 if (!widget.extraCopy) _s.settingsStore.save(s);
               },
             )
-          : ControllerNavigation(
-              onStart: () {
-                final s = _settings;
-                if (s != null && _s.canStart(s)) _start(s);
+          : SettingsScreen(
+              key: ValueKey(_error),
+              initial: settings,
+              error: _error,
+              onStart: _start,
+              onClearCache: _s.clearCaches,
+              onSave: (s) async {
+                await _s.settingsStore.save(s);
+                _settings = s;
               },
-              child: SettingsScreen(
-                key: ValueKey(_error),
-                initial: settings,
-                error: _error,
-                onStart: _start,
-                onClearCache: _s.clearCaches,
-                onSave: (s) async {
-                  await _s.settingsStore.save(s);
-                  _settings = s;
-                },
-                winhancedFound: _s.hasWinhanced,
-                storeCounts: () async =>
-                    await (_s.esde?.countByStore() ?? _s.winhanced?.countByStore()) ?? const {},
-                esdeFound: _s.hasEsde,
-                esdeFolder: _s.esde?.paths.esdeDir,
-                romFolder: _s.esde?.paths.romRoot,
-                onFindEsde: (s) async {
-                  _settings = s;
-                  await _s.settingsStore.save(s);
-                  await _s.findEsde(s);
-                  setState(() {});
-                  return _s.hasEsde;
-                },
-                favorites: _s.favorites,
-                offlineSync: _s.offlineSync,
-                onOfflineChanged: _offlineChanged,
-                onDownloadNow: _downloadNow,
-                updates: _s.updates,
-                onInstallUpdate: _installUpdate,
-                onAppearanceChanged: (s) async {
-                  // Apply right away so the user sees the new colours.
-                  setState(() => _settings = s);
-                  await _s.settingsStore.save(s);
-                },
-                onScreensChanged: (s) async {
-                  _settings = s;
-                  await _s.settingsStore.save(s);
-                },
-              ),
+              winhancedFound: _s.hasWinhanced,
+              storeCounts: () async =>
+                  await (_s.esde?.countByStore() ?? _s.winhanced?.countByStore()) ?? const {},
+              esdeFound: _s.hasEsde,
+              esdeFolder: _s.esde?.paths.esdeDir,
+              romFolder: _s.esde?.paths.romRoot,
+              onFindEsde: (s) async {
+                _settings = s;
+                await _s.settingsStore.save(s);
+                await _s.findEsde(s);
+                setState(() {});
+                return _s.hasEsde;
+              },
+              favorites: _s.favorites,
+              offlineSync: _s.offlineSync,
+              onOfflineChanged: _offlineChanged,
+              onDownloadNow: _downloadNow,
+              updates: _s.updates,
+              onInstallUpdate: _installUpdate,
+              onAppearanceChanged: (s) async {
+                // Apply right away so the user sees the new colours.
+                setState(() => _settings = s);
+                await _s.settingsStore.save(s);
+              },
+              onScreensChanged: (s) async {
+                _settings = s;
+                await _s.settingsStore.save(s);
+              },
             ),
       builder: (context, child) => NotificationListener<ScrollNotification>(
         onNotification: (_) {
