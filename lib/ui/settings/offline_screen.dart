@@ -4,6 +4,7 @@ import '../../services/catalog.dart';
 import '../../services/favorites_store.dart';
 import '../../services/offline_store.dart';
 import '../../services/offline_sync.dart';
+import '../platform_colors.dart';
 import '../shell/menu_shell.dart';
 
 /// "See all trailers" (build 74, the user's chosen concept): big platform
@@ -512,20 +513,7 @@ IconData _platformIcon(String name) {
   return Icons.sports_esports_rounded;
 }
 
-Color _platformColor(String name) {
-  final n = name.toLowerCase();
-  if (n.contains('steam')) return Colors.blue;
-  if (n.contains('playstation')) return Colors.indigoAccent;
-  if (n.contains('xbox')) return Colors.green;
-  if (n.contains('epic')) return Colors.blueGrey;
-  if (n.contains('gog')) return Colors.purpleAccent;
-  if (n.contains('ubisoft')) return Colors.cyan;
-  if (n.contains('ea')) return Colors.deepOrange;
-  if (n.contains('battle')) return Colors.lightBlueAccent;
-  if (n.contains('amazon')) return Colors.amber;
-  const others = [Colors.pinkAccent, Colors.tealAccent, Colors.lime, Colors.deepPurpleAccent];
-  return others[name.codeUnits.fold(0, (a, b) => a + b) % others.length];
-}
+Color _platformColor(String name) => platformColorForLabel(name);
 
 String _n(int n) {
   final s = '$n';

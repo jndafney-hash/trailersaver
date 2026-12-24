@@ -19,6 +19,7 @@ import '../../services/offline_sync.dart';
 import '../../services/settings_store.dart';
 import '../../services/updates.dart';
 import '../app_theme.dart';
+import '../platform_colors.dart';
 import 'offline_screen.dart';
 import '../../platform/app_home.dart';
 import '../../platform/winhanced_links.dart';
@@ -899,6 +900,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               Store.emulated => Icons.memory_rounded,
               _ => Icons.sports_esports_rounded,
             },
+            iconColor: storeColor(store),
             cells: 1,
           ),
       ];

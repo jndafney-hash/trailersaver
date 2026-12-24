@@ -371,6 +371,12 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   picture (`_screensPage(monitors: false)`), Look & screens = appearance +
   monitors, Power = battery + play time, Help = updates + troubleshooting.
   The old section pages are kept and composed.
+- Build 78: platform colours (`ui/platform_colors.dart`, `storeColor`,
+  `platformColorForLabel`), user's picks: Steam blue, GOG purple, Epic red,
+  Amazon orange, Xbox green; ours: PS5 periwinkle, EA pink, Ubisoft teal,
+  Battle.net cyan, Emulators (and emulated systems) yellow, Other grey. Used
+  by the title card's system tag, the launch screen's system chip, Systems
+  tiles and See all trailers' platform tiles (was the accent colour).
 - `ui/controller_navigation.dart` (old focus-based controller menus) was
   removed in build 74; nothing used it any more.
 - Monitors (`platform/monitors.dart`, screen_retriever): the main process

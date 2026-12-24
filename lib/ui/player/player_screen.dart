@@ -4,6 +4,9 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../platform_colors.dart';
+
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -1313,8 +1316,8 @@ class _TitleOverlay extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                         decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.25),
-                          border: Border.all(color: accent),
+                          color: gameColor(game).withValues(alpha: 0.3),
+                          border: Border.all(color: gameColor(game)),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -1417,11 +1420,12 @@ class _LaunchScreenState extends State<_LaunchScreen> {
       LaunchAction.install => 'GET IT',
       LaunchAction.openInWinhanced => 'OPENING',
     };
+    final platform = gameColor(game);
     Widget chip(String text, {IconData? icon, bool strong = false}) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: strong ? accent.withValues(alpha: 0.25) : Colors.white.withValues(alpha: 0.08),
-        border: Border.all(color: strong ? accent : Colors.white24),
+        color: strong ? platform.withValues(alpha: 0.3) : Colors.white.withValues(alpha: 0.08),
+        border: Border.all(color: strong ? platform : Colors.white24),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
