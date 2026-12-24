@@ -384,6 +384,12 @@ run's branch and the branches pushed last. It turns the project yellow
   time>"}`, commit only that file and push it to your working branch.
 - Starting work on a request: `"state": "working"` (same fields, no
   question). Answer received or work shipped: `"state": "idle"`.
+- Planned builds: add `"coming": [{"build": 225, "stage": "planned",
+  "eta": "~1 h", "items": ["What's in it", "…"]}]` (soonest first;
+  `stage` planned / testing / queued / building) whenever you tell the
+  user what's coming in which build. Calm Tasks shows it as "Coming up";
+  a build drops off once it's released. Keep it in sync with what you
+  say in chat.
 - Commit `.calm/status.json` on its own (CI ignores `.calm/**`, so it
   doesn't make a build or shift build numbers). Only the fields above:
   no secrets, emails or other personal data (the repo is public).
