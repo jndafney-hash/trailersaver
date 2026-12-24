@@ -1,0 +1,147 @@
+{
+  "app": "TrailerSaver",
+  "repository": "https://github.com/jndafney-hash/trailersaver",
+  "downloads": "https://github.com/jndafney-hash/trailersaver/releases/tag/latest",
+  "builds": [
+    {
+      "build": 79,
+      "date": "2026-12-24",
+      "title": "Public changelog",
+      "changes": [
+        "Every build's changes are now listed on GitHub in plain words (CHANGELOG.md and changelog.json), so other apps like Calm Tasks can read them.",
+        "The update tile and the release page show what's new in each build."
+      ]
+    },
+    {
+      "build": 78,
+      "date": "2026-12-24",
+      "title": "Color-coded platforms",
+      "changes": [
+        "Each platform has its own color: Steam blue, GOG purple, Epic red, Amazon orange, Xbox green, PlayStation periwinkle, EA pink, Ubisoft teal, Battle.net cyan, emulators yellow, other grey.",
+        "The colors show on the trailer's title card, the Launching screen, the Systems tiles and See all trailers."
+      ]
+    },
+    {
+      "build": 77,
+      "date": "2026-12-23",
+      "title": "Menu revamp",
+      "changes": [
+        "The 14 settings tiles are grouped into 7: Games, Trailers, Screensaver, Look & screens, Power, Help & updates, plus Play trailers and Close.",
+        "Games holds the library, which games play, Systems, Favorites, Hidden games and the Steam account.",
+        "Offline mode is now an On/Off switch in Games, with Saved trailers right beside it."
+      ]
+    },
+    {
+      "build": 76,
+      "date": "2026-12-23",
+      "title": "Game pictures",
+      "changes": [
+        "See all trailers shows each game's picture, with a check, X or clock in the corner for saved, can't save or waiting."
+      ]
+    },
+    {
+      "build": 75,
+      "date": "2026-12-23",
+      "title": "Full-screen settings and grey colors",
+      "changes": [
+        "The settings stay full screen after you stop trailers, and refit themselves if they don't cover the whole screen.",
+        "The brown backgrounds are gone: neutral charcoal greys like App Shortcuts, with your accent color only on highlights."
+      ]
+    },
+    {
+      "build": 74,
+      "date": "2026-12-23",
+      "title": "New See all trailers",
+      "changes": [
+        "Big tiles for each platform with how many trailers are saved, plus Download now, Search, Can't save, Hidden and Delete all.",
+        "A platform's games are big rows, A to Z, that scroll smoothly even with thousands of games.",
+        "Ⓐ on a game: Delete trailer, Don't play, Star. Ⓧ ticks games and Ⓨ changes all ticked games at once."
+      ]
+    },
+    {
+      "build": 73,
+      "date": "2026-12-23",
+      "title": "D-pad works in the menus",
+      "changes": [
+        "The menus read the controller the same way App Shortcuts does, so the D-pad works in Xbox mode.",
+        "Settings fill the screen with no Windows title bar, so the button hints along the bottom show.",
+        "New Close tile; Ⓑ on the home screen also asks to close TrailerSaver."
+      ]
+    },
+    {
+      "build": 72,
+      "date": "2026-12-23",
+      "title": "Big icon tiles",
+      "changes": [
+        "The settings home screen is a grid of big icon tiles, like App Shortcuts, made for touch and controller."
+      ]
+    },
+    {
+      "build": 71,
+      "date": "2026-12-23",
+      "title": "Settings rebuilt for controllers",
+      "changes": [
+        "Settings rebuilt as pages of big rows that move with the controller, like App Shortcuts."
+      ]
+    },
+    {
+      "build": 70,
+      "date": "2026-12-23",
+      "title": "Touch controls",
+      "changes": [
+        "Tap during a trailer for big buttons: Previous, Star, Play, Settings, Next and Close.",
+        "Swipe sideways to change trailers. Touching the screen no longer closes TrailerSaver."
+      ]
+    },
+    {
+      "build": 69,
+      "date": "2026-12-23",
+      "title": "Faster closing and security",
+      "changes": [
+        "TrailerSaver hides at once when the screensaver is dismissed, and closes without waiting.",
+        "Updates are only installed if their fingerprint matches the published one.",
+        "Only safe video addresses are played."
+      ]
+    },
+    {
+      "build": 68,
+      "date": "2026-12-21",
+      "title": "Loading bar learns launch times",
+      "changes": [
+        "The loading bar on the Launching screen learns how long each game takes to start. Launching itself is the same as build 64."
+      ]
+    },
+    {
+      "build": 67,
+      "date": "2026-12-21",
+      "title": "Back to build 64's launching",
+      "changes": [
+        "Builds 65 and 66 undone at your request: build 64 launched games most reliably."
+      ]
+    },
+    {
+      "build": 66,
+      "date": "2026-12-21",
+      "title": "Keep the game in front (undone in 67)",
+      "changes": [
+        "Tried keeping the launched game in front of Winhanced. Undone in build 67."
+      ]
+    },
+    {
+      "build": 65,
+      "date": "2026-12-21",
+      "title": "Launch screen waits for the game (undone in 67)",
+      "changes": [
+        "Tried keeping the Launching screen up until the game appeared. Undone in build 67."
+      ]
+    },
+    {
+      "build": 64,
+      "date": "2026-12-21",
+      "title": "Launching screen",
+      "changes": [
+        "Pressing Ⓐ shows a full-screen Launching page with the game's details and a progress bar while the game starts."
+      ]
+    }
+  ]
+}

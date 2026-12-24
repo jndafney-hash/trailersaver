@@ -126,7 +126,10 @@ jobs:
           fi
           # Read by the app's "Check for updates". Uploaded after the files
           # so the app never sees a version whose download isn't there yet.
-          NOTES=$(git log -1 --pretty=%s | python3 -c "import json,sys;print(json.dumps(sys.stdin.read().strip()))")
+          # What's new: this build's entry in changelog.json, else the commit title.
+          NOTE_TEXT=$(python3 tool/changelog.py notes "${{ github.run_number }}")
+          [ -n "$NOTE_TEXT" ] || NOTE_TEXT=$(git log -1 --pretty=%s)
+          NOTES=$(printf '%s' "$NOTE_TEXT" | python3 -c "import json,sys;print(json.dumps(sys.stdin.read().strip()))")
           SIZE=$(stat -c %s dist/TrailerSaver-windows.zip)
           # The app checks the download against this fingerprint before installing.
           SHA=$(sha256sum dist/TrailerSaver-windows.zip | cut -d' ' -f1)
@@ -136,4 +139,7 @@ jobs:
           python3 -m json.tool version.json >/dev/null
           gh release upload latest version.json --clobber
           gh release edit latest --target "${{ github.sha }}" \
-            --notes "Build ${{ github.run_number }}, from commit ${{ github.sha }}. Windows: TrailerSaver-windows.zip. Android (AYN Thor / Odin 3 and other arm64 handhelds): TrailerSaver-android.apk."
+            --notes "Build ${{ github.run_number }}: $NOTE_TEXT
+
+          Windows: TrailerSaver-windows.zip. Android (AYN Thor / Odin 3 and other arm64 handhelds): TrailerSaver-android.apk.
+          All changes: https://github.com/jndafney-hash/trailersaver/blob/main/CHANGELOG.md"

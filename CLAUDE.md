@@ -446,6 +446,19 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   complaint (the messages every trailer prints are filtered out). Settings →
   Troubleshooting → "Trailers that didn't play".
 
+## Changelog (public, build 79, user's request)
+
+- `changelog.json` (source; read by the owner's Calm Tasks app at
+  `https://raw.githubusercontent.com/jndafney-hash/trailersaver/main/changelog.json`)
+  and `CHANGELOG.md` (made by `python3 tool/changelog.py`). Keep the JSON
+  shape: `{app, repository, downloads, builds: [{build, date, title,
+  changes: [...]}]}`, newest first.
+- **Every push to main that makes a build adds an entry** for the next build
+  number (= last CI run number + 1), written in plain US English for the
+  owner, then runs the script, in the same commit. CI puts that entry in
+  `version.json` "notes" (the app's update tile) and the release notes; it
+  falls back to the commit title if there's no entry.
+
 ## Requests for the owner's other apps
 
 When the owner's message is for another app, don't work on it here and don't ask first: pass it on, then say in one line where it went.
