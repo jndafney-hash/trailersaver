@@ -4,6 +4,14 @@
   "downloads": "https://github.com/jndafney-hash/trailersaver/releases/tag/latest",
   "builds": [
     {
+      "build": 80,
+      "date": "2026-12-24",
+      "title": "New app icon",
+      "changes": [
+        "TrailerSaver has its own icon: a sleepy little TV with a play-button nose, on Windows (program, taskbar, window) and Android (home screen)."
+      ]
+    },
+    {
       "build": 79,
       "date": "2026-12-24",
       "title": "Public changelog",

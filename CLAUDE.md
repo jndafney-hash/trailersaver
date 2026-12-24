@@ -446,6 +446,13 @@ Only Steam is implemented in M1. Keep the mapping a pure function with tests.
   complaint (the messages every trailer prints are filtered out). Settings →
   Troubleshooting → "Trailers that didn't play".
 
+## App icon
+
+- Build 80, user's pick ("E · Sleepy TV"): source `assets/branding/icon.svg`
+  (+ 512 px PNG). Made into `windows/runner/resources/app_icon.ico`
+  (16–256 px) and `android/app/src/main/res/mipmap-*/ic_launcher.png` by
+  rendering the SVG at 1024 px (Playwright) and resizing with Pillow.
+
 ## Changelog (public, build 79, user's request)
 
 - `changelog.json` (source; read by the owner's Calm Tasks app at

@@ -2,6 +2,12 @@
 
 What changed in each build, newest first. Download the newest build from the [release page](https://github.com/jndafney-hash/trailersaver/releases/tag/latest). The same list for apps: [changelog.json](changelog.json).
 
+## Build 80: New app icon
+
+_2026-12-24_
+
+- TrailerSaver has its own icon: a sleepy little TV with a play-button nose, on Windows (program, taskbar, window) and Android (home screen).
+
 ## Build 79: Public changelog
 
 _2026-12-24_
